@@ -23,6 +23,12 @@ _any_authenticated = require_roles(
 )
 
 
+def _log_safe(value: Any) -> str:
+    """Strip line breaks / control characters so request values cannot forge log lines."""
+    text = str(value or "")[:80].replace("\r", "").replace("\n", "")
+    return "".join(ch for ch in text if ch.isprintable())
+
+
 def _resolve_compat_app_key(x_app_key: str | None) -> str:
     value = (x_app_key or "").strip().lower()
     return value or _DEFAULT_APP_KEY
@@ -64,8 +70,8 @@ async def _run_check(*, text: str, tenant_id: str, app_key: str, search_library:
     result = await cc.check_citations(text, library_lookup=lookup)
     _logger.info(
         "citation_check tenant=%s app=%s items=%d errors=%d warnings=%d",
-        tenant_id,
-        app_key,
+        _log_safe(tenant_id),
+        _log_safe(app_key),
         result["summary"]["total"],
         result["summary"]["error"],
         result["summary"]["warning"],

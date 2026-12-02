@@ -14,6 +14,7 @@ fake. The tool cannot yet tell whether a judgment was later overruled.
 """
 from __future__ import annotations
 
+import logging
 import re
 from functools import lru_cache
 from typing import Any, Awaitable, Callable
@@ -25,6 +26,9 @@ from app.modules.legal_compat.case_citation_audit import (
     find_case_claims,
     reporter_matches,
 )
+
+_logger = logging.getLogger(__name__)
+_WHITESPACE_RE = re.compile(r"\s+")
 
 MAX_TEXT_CHARS = 300_000
 MAX_LIBRARY_LOOKUPS = 15
@@ -51,11 +55,11 @@ def curated_judgments() -> tuple[dict[str, Any], ...]:
     try:
         rows.extend(iter_judgment_records())
     except (OSError, ValueError):
-        pass
+        _logger.warning("citation_checker: constitutional judgment seed unavailable")
     try:
         rows.extend(_load_corpus("cgst_section_54"))
     except (OSError, ValueError):
-        pass
+        _logger.warning("citation_checker: GST s.54 judgment seed unavailable")
     return tuple(rows)
 
 
@@ -229,7 +233,6 @@ _CASE_SEVERITY = {
 # Highest section number in each code (as enacted, ignoring lettered inserts).
 _CODE_MAX_SECTION = {"IPC": 511, "CrPC": 484, "IEA": 167, "BNS": 358, "BNSS": 531, "BSA": 170}
 _LEGACY_TO_NEW = {"IPC": "BNS", "CrPC": "BNSS", "IEA": "BSA"}
-_NEW_TO_LEGACY = {v: k for k, v in _LEGACY_TO_NEW.items()}
 _CODE_LABEL = {
     "IPC": "Indian Penal Code, 1860",
     "CrPC": "Code of Criminal Procedure, 1973",
@@ -240,21 +243,22 @@ _CODE_LABEL = {
 }
 
 _CODE_ALT = (
-    r"Bharatiya\s+Nagarik\s+Suraksha\s+Sanhita|Bharatiya\s+Nyaya\s+Sanhita|"
-    r"Bharatiya\s+Sakshya\s+Adhiniyam|Indian\s+Penal\s+Code|Code\s+of\s+Criminal\s+Procedure|"
-    r"(?:Indian\s+)?Evidence\s+Act|BNSS|BNS|BSA|I\.?\s?P\.?\s?C\.?|Cr\.?\s?P\.?\s?C\.?|IEA"
+    r"Bharatiya Nagarik Suraksha Sanhita|Bharatiya Nyaya Sanhita|"
+    r"Bharatiya Sakshya Adhiniyam|Indian Penal Code|Code of Criminal Procedure|"
+    r"(?:Indian )?Evidence Act|BNSS|BNS|BSA|I\.? ?P\.? ?C\.?|Cr\.? ?P\.? ?C\.?|IEA"
 )
-_SEC = r"\d{1,3}[A-Z]{0,2}(?:\(\d+[A-Za-z]?\))*"
-_SEC_LIST = rf"{_SEC}(?:\s*(?:,|/|&|and|r/w|read\s+with)\s*{_SEC})*"
+# Repetitions are bounded so matching stays linear on hostile input (ReDoS).
+_SEC = r"\d{1,3}[A-Z]{0,2}(?:\(\d{1,3}[A-Za-z]?\)){0,4}"
+_SEC_LIST = rf"{_SEC}(?: {{0,2}}(?:,|/|&|and|r/w|read with) {{0,2}}{_SEC}){{0,30}}"
 _SEC_WORD = r"(?:Sections?|Secs?\.?|Ss\.|S\.|u/s\.?|U/[Ss]\.?)"
 
 # "Section 420 IPC", "Sections 406, 420 and 120B of the Indian Penal Code", "u/s 482 CrPC"
 _STATUTE_A = re.compile(
-    rf"{_SEC_WORD}\s*(?P<secs>{_SEC_LIST})\s*(?:,\s*)?(?:of\s+(?:the\s+)?)?(?P<code>{_CODE_ALT})(?![A-Za-z])",
+    rf"{_SEC_WORD} {{0,2}}(?P<secs>{_SEC_LIST}),? {{0,2}}(?:of (?:the )?)?(?P<code>{_CODE_ALT})(?![A-Za-z])",
 )
 # "IPC 420", "BNSS s. 528", "Cr.P.C. Section 482"
 _STATUTE_B = re.compile(
-    rf"(?<![A-Za-z])(?P<code>{_CODE_ALT})\s*,?\s*(?:{_SEC_WORD}\s*)?(?P<secs>{_SEC_LIST})(?![\d])",
+    rf"(?<![A-Za-z])(?P<code>{_CODE_ALT}),? {{0,2}}(?:{_SEC_WORD} {{0,2}})?(?P<secs>{_SEC_LIST})(?![\d])",
 )
 
 
@@ -276,7 +280,7 @@ def _canonical_code(raw: str) -> str | None:
 
 
 def _split_sections(secs: str) -> list[str]:
-    parts = re.split(r"\s*(?:,|/|&|\band\b|r/w|read\s+with)\s*", secs)
+    parts = re.split(r" {0,2}(?:,|/|&|\band\b|r/w|read with) {0,2}", secs)
     return [p.strip() for p in parts if p.strip()]
 
 
@@ -456,7 +460,9 @@ async def check_citations(
     ``library_lookup(query)`` may return RAG citations from the firm's own
     library; used only for cases not found in curated records.
     """
-    body = (text or "")[:MAX_TEXT_CHARS]
+    # One space between words, so PDF line breaks / double spaces don't hide a
+    # citation and the bounded patterns below see normal spacing.
+    body = _WHITESPACE_RE.sub(" ", (text or "")[:MAX_TEXT_CHARS])
     items: list[dict[str, Any]] = []
     lookups = 0
     library_unavailable = False

@@ -21,30 +21,32 @@ REDACTION_MARKER = "[case citation removed: not found in retrieved sources]"
 
 # A party word: Capitalised token (allows dots/&/'/- such as "U.P.", "Ltd.",
 # "M/s") or a short parenthetical like "(India)" / "(P)".
-_WORD = r"(?:[A-Z][A-Za-z0-9&'./\-]*|\([A-Za-z.\s]{1,15}\))"
+# Every repetition is bounded so matching stays linear on hostile input (ReDoS):
+# a party word is at most 40 characters, a party at most 9 words.
+_WORD = r"(?:[A-Z][A-Za-z0-9&'./\-]{0,40}|\([A-Za-z. ]{1,15}\))"
 _CONNECT = r"(?:of|the|and|for|in|&|de|da|du)"
-_PARTY = rf"{_WORD}(?:\s+(?:{_CONNECT}\s+)?{_WORD}){{0,8}}"
+_PARTY = rf"{_WORD}(?:\s{{1,3}}(?:{_CONNECT}\s{{1,3}})?{_WORD}){{0,8}}"
 _SEP = r"(?:v\.?|vs\.?|Vs\.?|V/s\.?|versus|Versus)"
 
-_NEXT_SEP_RE = re.compile(rf"\s+{_SEP}\s")
-_JOINER_RE = re.compile(r"\s+and\s+|\s*[,;]\s+")
+_NEXT_SEP_RE = re.compile(rf"\s{{1,3}}{_SEP}\s")
+_JOINER_RE = re.compile(r" and |[,;] ")
 
-CASE_NAME_RE = re.compile(rf"(?<![A-Za-z])(?P<left>{_PARTY})\s+{_SEP}\s+(?P<right>{_PARTY})")
+CASE_NAME_RE = re.compile(rf"(?<![A-Za-z])(?P<left>{_PARTY})\s{{1,3}}{_SEP}\s{{1,3}}(?P<right>{_PARTY})")
 
 # Indian law-report citations.
 _REPORTER = (
-    r"SCC\s+OnLine\s+[A-Z][A-Za-z]*|SCC\s*\(\w+\)|SCC|SCR|S\.C\.R\.|INSC|SCALE|JT|AIR\s+\w+|"
-    r"ITR|GSTL|STC|TMI|Taxman|taxmann\.com|ELT|E\.L\.T\.|CTR|ITD|SOT|Comp\s+Cas|"
-    r"Cri\s*LJ|Cr\.?L\.?J\.?|ALL\s?ER|DLT|Bom\s*LR|MLJ|KLT|ILR"
+    r"SCC\s{1,3}OnLine\s{1,3}[A-Z][A-Za-z]{0,12}|SCC\s{0,3}\(\w{1,12}\)|SCC|SCR|S\.C\.R\.|INSC|SCALE|JT|AIR\s{1,3}\w{1,12}|"
+    r"ITR|GSTL|STC|TMI|Taxman|taxmann\.com|ELT|E\.L\.T\.|CTR|ITD|SOT|Comp\s{1,3}Cas|"
+    r"Cri\s{0,3}LJ|Cr\.?L\.?J\.?|ALL\s?ER|DLT|Bom\s{0,3}LR|MLJ|KLT|ILR"
 )
 REPORTER_RE = re.compile(
     rf"(?:"
     # (1973) 4 SCC 225 / [2021] 3 SCR 1 / (2017) 52 GSTL 513 (SC) / 1992 Supp (1) SCC 335
-    rf"[\(\[]\d{{4}}[\)\]]\s*(?:(?:Supp|SUPP)\.?\s*)?(?:\(\d+\)\s*)?\d*\s*(?:{_REPORTER})\s*\d+(?:\s*\((?:SC|[A-Z][a-z]{{0,5}}\.?)\))?"
+    rf"[\(\[]\d{{4}}[\)\]]\s{{0,3}}(?:(?:Supp|SUPP)\.?\s{{0,3}})?(?:\(\d{{1,6}}\)\s{{0,3}})?\d{{0,4}}\s{{0,3}}(?:{_REPORTER})\s{{0,3}}\d{{1,6}}(?:\s{{0,3}}\((?:SC|[A-Z][a-z]{{0,5}}\.?)\))?"
     # AIR 1973 SC 1461
-    rf"|AIR\s+\d{{4}}\s+[A-Z][A-Za-z]*\s+\d+"
+    rf"|AIR\s{{1,3}}\d{{4}}\s{{1,3}}[A-Z][A-Za-z]{{0,12}}\s{{1,3}}\d{{1,6}}"
     # 2021 SCC OnLine SC 706 / 1992 Supp (1) SCC 335 / 2022 (5) TMI 123
-    rf"|\b\d{{4}}\s+(?:(?:Supp|SUPP)\.?\s*)?(?:\(\d+\)\s*)?(?:{_REPORTER})\s*\d+"
+    rf"|\b\d{{4}}\s{{1,3}}(?:(?:Supp|SUPP)\.?\s{{0,3}})?(?:\(\d{{1,6}}\)\s{{0,3}})?(?:{_REPORTER})\s{{0,3}}\d{{1,6}}"
     rf")"
 )
 
@@ -122,14 +124,12 @@ def _trim_case_span(text: str, start: int, end: int) -> tuple[int, int]:
     while start < end and text[start].isspace():
         start += 1
     while True:
-        m = re.match(r"\s*(\S+)\s+", text[start:end])
-        if not m:
+        parts = text[start:end].split(None, 1)
+        if len(parts) < 2 or parts[0].lower().strip("*_:,;") not in _LEAD_STOP:
             break
-        word = m.group(1).lower().strip("*_:,;")
-        if word in _LEAD_STOP:
-            start += m.end()
-            continue
-        break
+        start = end - len(parts[1])
+    while end > start and text[end - 1].isspace():
+        end -= 1
     span = text[start:end]
     if span.endswith("."):
         last = span.split()[-1].lower()

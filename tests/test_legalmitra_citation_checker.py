@@ -305,3 +305,27 @@ def test_citation_check_upload_rejects_unsupported(monkeypatch: pytest.MonkeyPat
         files={"file": ("scan.jpg", b"\xff\xd8\xff\xe0", "image/jpeg")},
     )
     assert response.status_code == 415
+
+
+# ── Hostile input (ReDoS regression) ───────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A." * 150_000,                      # was ~20 min before bounding the patterns
+        "Abc " * 75_000,
+        "Section 1" + " " * 300_000 + "x",
+        "(2021)" + " " * 300_000 + "x",
+        "A." * 75_000 + " v. " + "B." * 75_000,
+    ],
+)
+def test_hostile_input_is_processed_quickly(text: str) -> None:
+    import time
+
+    from app.modules.legal_compat.case_citation_audit import find_case_claims
+
+    start = time.perf_counter()
+    find_case_claims(text)
+    cc.find_statute_refs(text)
+    assert time.perf_counter() - start < 5.0
