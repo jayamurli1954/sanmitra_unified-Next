@@ -10,6 +10,9 @@ load_dotenv()
 
 _config_logger = logging.getLogger(__name__)
 
+# 256 bits: the floor at which HMAC/JWT secrets stay safe against quantum search.
+MIN_SYMMETRIC_SECRET_BYTES = 32
+
 # Read VERSION file if it exists, otherwise fall back to env var or default
 def _get_app_version() -> str:
     version_file = Path(__file__).parent.parent / "VERSION"
@@ -526,6 +529,22 @@ class Settings:
                 "OTP_PEPPER must be distinct from JWT_SECRET in production so a JWT "
                 "compromise does not also compromise OTP hashes."
             )
+
+        # Symmetric secrets (HMAC/JWT HS256, OTP pepper, signed links) stay
+        # quantum-safe only at >= 256 bits. Warn rather than fail so a short
+        # secret already live on Render cannot take production down on deploy;
+        # see docs/security/CRYPTO_INVENTORY.md.
+        for _name in ("JWT_SECRET", "OTP_PEPPER", "VISITOR_PASS_SIGNING_SECRET"):
+            _value = getattr(self, _name, "") or ""
+            if _value and len(_value.encode("utf-8")) < MIN_SYMMETRIC_SECRET_BYTES:
+                _config_logger.warning(
+                    "%s is %d bytes; use at least %d bytes (256 bits) so it stays "
+                    "quantum-safe. Generate one with: python -c \"import secrets; "
+                    "print(secrets.token_hex(32))\"",
+                    _name,
+                    len(_value.encode("utf-8")),
+                    MIN_SYMMETRIC_SECRET_BYTES,
+                )
 
         # DB pool recycle: warn if > 5 minutes (Render/RDS drop idle connections ~300s)
         if self.PG_POOL_RECYCLE_SECONDS > 300:
