@@ -333,6 +333,26 @@ async def set_addon_available(*, tenant_id: str, flag: str, available: bool, upd
     return _serialize_tenant(doc)
 
 
+async def ensure_tenant_modules(*, tenant_id: str, modules: list[str], updated_by: str) -> bool:
+    """Add modules / feature flags to a tenant, keeping every module it already has.
+
+    Unions with the tenant's *effective* module list (explicit or org-type
+    defaults), so adding one flag never collapses a defaults-only tenant down to
+    that flag. Returns True when something was added; no write when nothing is new.
+    """
+    tenant = await get_tenant(tenant_id)
+    if tenant is None:
+        raise KeyError("Tenant not found")
+    current = list(tenant.get("enabled_modules") or [])
+    missing = [m for m in _normalize_enabled_modules(modules) if m not in set(current)]
+    if not missing:
+        return False
+    await update_tenant_entitlements(
+        tenant_id=tenant_id, enabled_modules=current + missing, updated_by=updated_by,
+    )
+    return True
+
+
 async def update_tenant_entitlements(
     *,
     tenant_id: str,

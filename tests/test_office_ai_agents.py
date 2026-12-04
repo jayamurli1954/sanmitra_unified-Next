@@ -403,3 +403,38 @@ async def test_missing_data_fails_the_run_with_a_clear_message(fake_runtime, mon
     run = await runtime.run_agent(tenant_id="t1", tenant={}, agent_key="morning_brief",
                                   trigger="manual", deliver=False, now_utc=NOW, narrate=False)
     assert run["status"] == "failed" and "no data uploaded" in run["error"]
+
+
+# --------------------------------------------------------------------------- #
+# Demo tenant provisioning helper
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.asyncio
+async def test_ensure_tenant_modules_adds_flags_without_dropping_existing(monkeypatch):
+    from app.core.tenants import service as tenants_service
+
+    calls = []
+
+    async def _get(tenant_id):
+        return {"tenant_id": tenant_id, "enabled_modules": ["accounting", "business", "office_ai", "office_ai.review"]}
+
+    async def _update(**kwargs):
+        calls.append(kwargs)
+        return {}
+
+    monkeypatch.setattr(tenants_service, "get_tenant", _get)
+    monkeypatch.setattr(tenants_service, "update_tenant_entitlements", _update)
+
+    added = await tenants_service.ensure_tenant_modules(
+        tenant_id="demo", modules=["office_ai", "Office_AI.Agents"], updated_by="system")
+    assert added is True
+    assert calls[0]["enabled_modules"] == ["accounting", "business", "office_ai", "office_ai.review", "office_ai.agents"]
+
+    async def _get_with(tenant_id):
+        return {"tenant_id": tenant_id, "enabled_modules": ["office_ai", "office_ai.agents"]}
+
+    monkeypatch.setattr(tenants_service, "get_tenant", _get_with)
+    calls.clear()
+    assert await tenants_service.ensure_tenant_modules(
+        tenant_id="demo", modules=["office_ai.agents"], updated_by="system") is False
+    assert calls == []  # nothing new → no write

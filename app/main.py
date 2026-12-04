@@ -19,7 +19,7 @@ from app.config import get_settings
 from app.core.audit.service import ensure_audit_indexes
 from app.core.onboarding.service import ensure_onboarding_indexes
 from app.core.tenants.context import InvalidAppKeyError, TenantContextMiddleware
-from app.core.tenants.service import ensure_seed_tenant, set_addon_available, set_hr_addon_available
+from app.core.tenants.service import ensure_seed_tenant, ensure_tenant_modules, set_addon_available, set_hr_addon_available
 from app.modules.business.service import set_hr_enabled, set_module_enabled
 from app.core.users.service import (
     ensure_demo_legal_user,
@@ -227,6 +227,13 @@ async def on_startup() -> None:
                             tenant_id=demo_tenant_id, app_key=demo_app_key,
                             accounting_entity_id=demo_entity, flag="manufacturing_enabled",
                             enabled=True, updated_by="system",
+                        )
+                        # OfficeMitra AI agents (ADR-018) on for the demo tenant, keeping
+                        # every module it already has.
+                        await ensure_tenant_modules(
+                            tenant_id=demo_tenant_id,
+                            modules=["office_ai", "office_ai.agents"],
+                            updated_by="system",
                         )
                         _startup_logger.info(
                             "Enterprise add-ons auto-provisioned + enabled for demo tenant=%s",
