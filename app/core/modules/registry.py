@@ -225,6 +225,7 @@ MODULE_REGISTRY: dict[str, ModuleDefinition] = {
             "mis",
             "review",
             "documents",
+            "agents",
         ),
     ),
 }
@@ -386,6 +387,7 @@ def require_module_feature(
             ("office_ai", "mis"),
             ("office_ai", "review"),
             ("office_ai", "documents"),
+            ("office_ai", "agents"),
         }
     )
     if (module_key, feature_key) in opt_in_features:
@@ -439,6 +441,19 @@ def is_office_ai_documents_enabled(
     """Return True only when office_ai.documents is explicitly enabled (default off). ADR-016."""
     return _is_office_ai_opt_in_feature_enabled(
         "documents",
+        enabled_modules=enabled_modules,
+        office_ai_features=office_ai_features,
+    )
+
+
+def is_office_ai_agents_enabled(
+    *,
+    enabled_modules: Iterable[str] | None,
+    office_ai_features: Iterable[str] | None = None,
+) -> bool:
+    """Return True only when office_ai.agents is explicitly enabled (default off). ADR-018."""
+    return _is_office_ai_opt_in_feature_enabled(
+        "agents",
         enabled_modules=enabled_modules,
         office_ai_features=office_ai_features,
     )

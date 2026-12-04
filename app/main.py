@@ -41,6 +41,7 @@ from app.modules.legal_compat.sync_queue import ensure_legal_compat_indexes
 from app.modules.legal_compat.retention import cleanup_expired_legal_retention_records, ensure_legal_retention_indexes
 from app.modules.legal_compat.sync_worker import start_legal_sync_worker, stop_legal_sync_worker
 from app.modules.mandir_compat.reminder_worker import start_seva_reminder_worker, stop_seva_reminder_worker
+from app.modules.office_ai.agents.worker import start_agents_worker, stop_agents_worker
 from app.core.reconciliation.ledger_sync import (
     start_ledger_reconciliation_worker,
     stop_ledger_reconciliation_worker,
@@ -319,10 +320,17 @@ async def on_startup() -> None:
     except Exception as exc:
         _startup_logger.warning("Ledger reconciliation worker failed to start: %s", exc, exc_info=True)
 
+    # Started last so the ledger (PostgreSQL) is initialised before the first poll.
+    try:
+        await start_agents_worker()
+    except Exception as exc:
+        _startup_logger.warning("OfficeMitra agents worker failed to start: %s", exc, exc_info=True)
+
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
     await stop_seva_reminder_worker()
+    await stop_agents_worker()
     await stop_ledger_reconciliation_worker()
     await stop_legal_sync_worker()
     await close_mongo()

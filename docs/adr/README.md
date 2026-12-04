@@ -32,6 +32,7 @@ Short, durable records of *why* foundational platform choices were made.
 | [ADR-015](ADR-015-officemitra-review-workspaces.md) | OfficeMitra Review workspaces (no new Mitra brands) | Accepted |
 | [ADR-016](ADR-016-officemitra-documents-package.md) | OfficeMitra Documents package (staff-side CA queue) | Accepted |
 | [ADR-017](ADR-017-officemitra-missing-document-requests.md) | OfficeMitra staff missing-document requests | Accepted |
+| [ADR-018](ADR-018-officemitra-ai-agents.md) | OfficeMitra AI agents — software-agnostic runtime + Morning Brief | Accepted |
 
 ## Layered execution model (OfficeMitra)
 
@@ -53,6 +54,8 @@ Review workspaces (ADR-015) sit **beside** MIS: engagement scan, working papers,
 Documents (ADR-016) is a staff **package** beside Review: it lists the MitraBooks CA queue through the connector and stores `ca_document_id` on Review notes. It is not a client portal and does not write CA status from OfficeMitra.
 
 Staff missing-document requests (ADR-017) are the next Documents package slice: gap report vs a fixed India checklist, then an OfficeMitra staff task. No client email/portal. Implementation plan: [`OFFICEMITRA_DOCUMENTS_REQUESTS_IMPLEMENTATION_PLAN.md`](../architecture/OFFICEMITRA_DOCUMENTS_REQUESTS_IMPLEMENTATION_PLAN.md).
+
+OfficeMitra AI agents (ADR-018) are software-agnostic daily agents: a canonical Business Snapshot filled by MitraBooks (live) or an Excel export from any accounting software, a scheduled runtime with once-per-day run claiming, and the first agent, Morning Brief. Flag `office_ai.agents` (default off).
 
 ## Related
 

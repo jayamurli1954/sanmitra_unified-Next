@@ -270,6 +270,13 @@ class Settings:
     CASH_FLOW_AI_MODEL = os.getenv("CASH_FLOW_AI_MODEL", "claude-haiku-4-5").strip()
     CASH_FLOW_AI_MAX_TOKENS = int(os.getenv("CASH_FLOW_AI_MAX_TOKENS", "400"))
 
+    # OfficeMitra AI agents (ADR-018): software-agnostic scheduled agents (Morning Brief).
+    # Figures are always computed deterministically; the AI only writes a short note.
+    AGENTS_WORKER_ENABLED = os.getenv("AGENTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+    AGENTS_AI_ENABLED = os.getenv("AGENTS_AI_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+    AGENTS_AI_MODEL = os.getenv("AGENTS_AI_MODEL", "claude-haiku-4-5").strip()
+    AGENTS_AI_MAX_TOKENS = int(os.getenv("AGENTS_AI_MAX_TOKENS", "300"))
+
     # OfficeMitra AI — thin orchestration layer (replaceable providers; ADR-006).
     OFFICEMITRA_AI_ENABLED = os.getenv("OFFICEMITRA_AI_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
     OFFICEMITRA_AI_PROVIDER = os.getenv("OFFICEMITRA_AI_PROVIDER", "claude").strip().lower()

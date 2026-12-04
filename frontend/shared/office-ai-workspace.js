@@ -1,4 +1,5 @@
 import { applyMisLivePing, clearMisLivePing, handleMisLiveAction, MIS_LIVE_STATE_DEFAULTS, renderMisDashboardStrip, renderMisLivePullSection, renderMisNarrativeSection } from "./office-ai-mis-dashboard.js";
+import { AGENTS_STATE_DEFAULTS, applyAgentsPing, clearAgentsPing, handleAgentsAction, refreshAgentsData, renderAgentsPanel, syncAgentsFields } from "./office-ai-agents.js";
 import { applyDocumentsPing, applyReviewPing, clearDocumentsPing, clearReviewPing, documentsBannerHtml, handleDocumentsAction, handleReviewAction, refreshDocumentsData, refreshReviewData, renderDocumentsPanel, renderReviewPanel, REVIEW_STATE_DEFAULTS, reviewBannerHtml, syncDocumentsFields, syncReviewFields } from "./office-ai-review.js";
 /** @type {Record<string, any> | null} */
 let deps = null;
@@ -19,6 +20,7 @@ const state = {
   misImportEnabled: false,
   misExportEnabled: false,
   ...REVIEW_STATE_DEFAULTS,
+  ...AGENTS_STATE_DEFAULTS,
   ...MIS_LIVE_STATE_DEFAULTS,
   misPacks: [],
   misCatalog: [],
@@ -182,7 +184,7 @@ function syncPasteFields(el) {
   if (misPackKey) state.misNewPackKey = misPackKey.value || "sme_general";
   if (misScore) state.misReconcileScore = misScore.value || "";
   if (misPersist) state.misImportPersist = misPersist.checked !== false;
-  syncReviewFields(root, state); syncDocumentsFields(root, state);
+  syncReviewFields(root, state); syncDocumentsFields(root, state); syncAgentsFields(root, state);
 }
 
 function proposalSummary(proposal) {
@@ -236,6 +238,7 @@ export function renderOfficeAiWorkspace() {
   let featureInsertAt = proposalsEnabled ? 2 : 1;
   if (state.misEnabled) tabs.splice(featureInsertAt++, 0, ["mis", "MIS Packs"]);
   if (state.reviewEnabled) tabs.splice(featureInsertAt++, 0, ["review", "Review"]); if (state.documentsEnabled) tabs.splice(featureInsertAt++, 0, ["documents", "Documents"]);
+  if (state.agentsEnabled) tabs.splice(featureInsertAt++, 0, ["agents", "AI Agents"]);
   if (state.workflowsEnabled) tabs.splice(featureInsertAt, 0, ["workflows", "Workflows"]);
   const tabButtons = tabs
     .map(([id, label]) => {
@@ -249,6 +252,7 @@ export function renderOfficeAiWorkspace() {
   else if (state.tab === "proposals") body = renderProposalsPanel();
   else if (state.tab === "mis") body = renderMisPanel();
   else if (state.tab === "review") body = renderReviewPanel(state, escapeHtml); else if (state.tab === "documents") body = renderDocumentsPanel(state, escapeHtml);
+  else if (state.tab === "agents") body = renderAgentsPanel(state, escapeHtml);
   else if (state.tab === "workflows") body = renderWorkflowsPanel();
   else if (state.tab === "email") body = renderEmailPanel();
   else if (state.tab === "calendar") body = renderCalendarPanel();
@@ -733,14 +737,14 @@ async function refreshWritebackFlag() {
     state.misEnabled = !!payload.mis_enabled;
     state.misImportEnabled = !!payload.mis_capabilities?.import;
     state.misExportEnabled = !!payload.mis_capabilities?.export;
-    applyMisLivePing(state, payload); applyReviewPing(state, payload); applyDocumentsPing(state, payload);
+    applyMisLivePing(state, payload); applyReviewPing(state, payload); applyDocumentsPing(state, payload); applyAgentsPing(state, payload);
     state.workflowsEnabled = !!payload.workflows_enabled;
   } catch (_err) {
     state.writebackEnabled = false;
     state.misEnabled = false;
     state.misImportEnabled = false;
     state.misExportEnabled = false;
-    clearMisLivePing(state); clearReviewPing(state); clearDocumentsPing(state);
+    clearMisLivePing(state); clearReviewPing(state); clearDocumentsPing(state); clearAgentsPing(state);
     state.workflowsEnabled = false;
   }
 }
@@ -813,6 +817,7 @@ export async function loadOfficeAiWorkspace() {
     else if (state.tab === "proposals") await refreshProposals();
     else if (state.tab === "mis") await refreshMisData();
     else if (state.tab === "review") await refreshReviewData(state, { apiRequest, unwrap }); else if (state.tab === "documents") await refreshDocumentsData(state, { apiRequest, unwrap });
+    else if (state.tab === "agents") await refreshAgentsData(state, { apiRequest, unwrap });
     else if (state.tab === "workflows") await refreshWorkflows();
     else if (state.tab === "email") await refreshEmails();
     else if (state.tab === "calendar") await refreshCalendar();
@@ -1243,7 +1248,7 @@ export async function handleOfficeAiAction(action, el) {
       }
       await refreshMisData();
       await refreshProposals();
-    } else if (await handleMisLiveAction(action, el, { state, apiRequest, unwrap, refreshMisFacts, refreshMisData }) || await handleReviewAction(action, el, { state, apiRequest, unwrap, formatApiDetail, resolveAppKey, requireDeps }) || await handleDocumentsAction(action, el, { state, apiRequest, unwrap })) {}
+    } else if (await handleMisLiveAction(action, el, { state, apiRequest, unwrap, refreshMisFacts, refreshMisData }) || await handleReviewAction(action, el, { state, apiRequest, unwrap, formatApiDetail, resolveAppKey, requireDeps }) || await handleDocumentsAction(action, el, { state, apiRequest, unwrap }) || await handleAgentsAction(action, el, { state, apiRequest, unwrap, resolveAppKey, formatApiDetail })) {}
   } catch (err) {
     state.error = err?.message || "OfficeMitra AI action failed";
   } finally {
