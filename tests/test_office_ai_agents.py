@@ -153,6 +153,32 @@ def test_tally_style_export_with_title_rows_and_synonyms():
     assert snap["payables"][0]["outstanding"] == "30000.00"
 
 
+def test_payables_cr_suffix_is_owed_and_dr_is_an_advance():
+    # Tally "Bills Payable" writes creditor balances as "Cr"; found live 2026-12-05
+    # where every payable was dropped as an "advance".
+    snap = normalize_snapshot({
+        "source": "upload", "as_of": "2026-12-05", "cash_and_bank": "1",
+        "receivables": [{"party": "R", "outstanding": "500 Cr"}],  # advance received
+        "payables": [
+            {"party": "Steel", "outstanding": "3,00,000 Cr"},
+            {"party": "Advance", "outstanding": "10,000 Dr"},  # advance paid
+            {"party": "Plain", "outstanding": 2500},
+        ],
+    })
+    assert snap["receivables"] == []
+    assert [(p["party"], p["outstanding"]) for p in snap["payables"]] == [
+        ("Steel", "300000.00"), ("Plain", "2500.00"),
+    ]
+
+
+def test_financial_year_start_defaults_to_indian_fy():
+    base = {"source": "upload", "cash_and_bank": "1"}
+    assert normalize_snapshot({**base, "as_of": "2026-12-05"})["financial_year_start"] == "2026-04-01"
+    assert normalize_snapshot({**base, "as_of": "2027-02-10"})["financial_year_start"] == "2026-04-01"
+    assert normalize_snapshot({**base, "as_of": "2026-12-05",
+                               "financial_year_start": "2026-01-01"})["financial_year_start"] == "2026-01-01"
+
+
 def test_upload_errors_are_explained():
     with pytest.raises(SnapshotError, match="Summary"):
         upload.parse_workbook(_workbook_bytes(lambda wb: setattr(wb.active, "title", "Other")))

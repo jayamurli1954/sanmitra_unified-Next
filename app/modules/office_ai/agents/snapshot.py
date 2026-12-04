@@ -30,6 +30,7 @@ adapter's output so agents can trust it.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
@@ -99,12 +100,28 @@ def _money_str(value: Decimal | None) -> str | None:
     return None if value is None else format(value, "f")
 
 
+_DRCR_SUFFIX = re.compile(r"(dr|cr)\s*$", re.IGNORECASE)
+
+
+def indian_fy_start(as_of_iso: str) -> str:
+    """1 April of the Indian financial year containing ``as_of_iso``."""
+    d = date.fromisoformat(as_of_iso)
+    year = d.year if d.month >= 4 else d.year - 1
+    return date(year, 4, 1).isoformat()
+
+
 def normalize_open_item(raw: dict[str, Any], *, side: str, index: int) -> dict[str, Any] | None:
     """Canonicalise one receivable/payable row. Returns None for zero/blank rows."""
     where = f"{side}[{index}]"
-    outstanding = to_decimal(raw.get("outstanding"), field=f"{where}.outstanding")
+    raw_amount = raw.get("outstanding")
+    outstanding = to_decimal(raw_amount, field=f"{where}.outstanding")
     if outstanding is None or outstanding == 0:
         return None
+    # Dr/Cr suffixes are relative to the ledger side: a creditor's normal balance
+    # is "Cr" (Tally "Bills Payable"), so on payables Cr means owed and Dr means
+    # an advance paid. Flip the sign only when the export carries the suffix.
+    if side == "payables" and isinstance(raw_amount, str) and _DRCR_SUFFIX.search(raw_amount):
+        outstanding = -outstanding
     # A negative outstanding on the receivable side is an advance/on-account credit;
     # agents treat open items as amounts still to be collected/paid, so keep magnitude
     # and leave advances out of due-date lists.
@@ -155,7 +172,10 @@ def normalize_snapshot(raw: dict[str, Any]) -> dict[str, Any]:
         "source": source,
         "source_label": str(raw.get("source_label") or source),
         "as_of": as_of,
-        "financial_year_start": to_iso_date(raw.get("financial_year_start"), field="financial_year_start"),
+        "financial_year_start": (
+            to_iso_date(raw.get("financial_year_start"), field="financial_year_start")
+            or indian_fy_start(as_of)
+        ),
         "cash_and_bank": _money_str(cash),
         "income_fytd": _money_str(to_decimal(raw.get("income_fytd"), field="income_fytd")),
         "expense_fytd": _money_str(to_decimal(raw.get("expense_fytd"), field="expense_fytd")),

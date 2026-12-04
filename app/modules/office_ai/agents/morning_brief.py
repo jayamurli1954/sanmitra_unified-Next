@@ -329,6 +329,10 @@ def _row_line(row: dict[str, Any], suffix: str) -> str:
     return f"• {row['party']} — {format_inr(row['amount'])} {suffix}".rstrip()
 
 
+def _bills(count: Any) -> str:
+    return "1 bill" if str(count) == "1" else f"{count} bills"
+
+
 def render_text(brief: dict[str, Any]) -> str:
     """WhatsApp-friendly plain text (*bold* markers)."""
     mi, mo = brief["money_in"], brief["money_out"]
@@ -343,15 +347,15 @@ def render_text(brief: dict[str, Any]) -> str:
     if brief.get("gst_payable") not in (None, ""):
         lines.append(f"GST payable: {format_inr(brief['gst_payable'])}")
 
-    lines += ["", f"*To collect:* {format_inr(mi['total'])} ({mi['count']} bills)"]
+    lines += ["", f"*To collect:* {format_inr(mi['total'])} ({_bills(mi['count'])})"]
     if _d(mi["overdue_total"]) > 0:
-        lines.append(f"Overdue: {format_inr(mi['overdue_total'])} ({mi['overdue_count']} bills)")
+        lines.append(f"Overdue: {format_inr(mi['overdue_total'])} ({_bills(mi['overdue_count'])})")
     for row in mi["top_overdue"][:3]:
         lines.append(_row_line(row, f"· {row['days_overdue']}d overdue"))
     for row in mi["due_today"][:3]:
         lines.append(_row_line(row, "· due today"))
 
-    lines += ["", f"*To pay:* {format_inr(mo['total'])} ({mo['count']} bills)"]
+    lines += ["", f"*To pay:* {format_inr(mo['total'])} ({_bills(mo['count'])})"]
     lines.append(f"Due within {brief['lookahead_days']} days (incl. overdue): {format_inr(brief['payments_needed'])}")
     for row in mo["top_overdue"][:2]:
         lines.append(_row_line(row, f"· {row['days_overdue']}d overdue"))
