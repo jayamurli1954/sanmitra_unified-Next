@@ -16,6 +16,7 @@ from app.accounting.service import (
     post_journal_entry,
 )
 from app.modules.business import service as business_service
+from app.modules.business.services.indexes import ensure_business_indexes
 from app.modules.business.schemas import PartyCreateRequest, TypedVoucherCreateRequest
 
 APP_KEY = "mitrabooks"
@@ -165,7 +166,7 @@ async def ensure_mitrabooks_e2e_seed(
     It seeds accounting/report readiness; sales and purchase invoice domain
     modules remain future work and are represented here as GL source documents.
     """
-    await business_service.ensure_business_indexes()
+    await ensure_business_indexes()
     coa_result = await initialize_default_chart_of_accounts(
         session,
         tenant_id=tenant_id,

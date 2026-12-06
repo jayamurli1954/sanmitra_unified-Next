@@ -22,6 +22,7 @@ from app.accounting.service import (
 from app.modules.business.dimensions import validate_dimension_refs as validate_dimension_refs
 from app.core.audit.service import log_audit_event as log_audit_event
 from app.db.mongo import get_collection
+from app.modules.business import collections as _collections
 from app.modules.business.schemas import (
     ApprovalReviewRequest as ApprovalReviewRequest,
     GstPeriodLockUpdateRequest,
@@ -29,20 +30,22 @@ from app.modules.business.schemas import (
     TypedVoucherReversalRequest as TypedVoucherReversalRequest,
 )
 
-PARTIES_COLLECTION = "business_parties"
-VOUCHERS_COLLECTION = "business_vouchers"
-VOUCHER_COUNTERS_COLLECTION = "business_voucher_counters"
-SALES_INVOICES_COLLECTION = "business_sales_invoices"
-PURCHASE_BILLS_COLLECTION = "business_purchase_bills"
-INVOICE_SETTINGS_COLLECTION = "business_invoice_settings"
-ADMIN_SETTINGS_COLLECTION = "business_admin_settings"
-GST_PERIOD_LOCKS_COLLECTION = "business_gst_period_locks"
-CREDIT_NOTES_COLLECTION = "business_credit_notes"
-DEBIT_NOTES_COLLECTION = "business_debit_notes"
-GST_SETTLEMENTS_COLLECTION = "business_gst_settlements"
-CA_DOCUMENTS_COLLECTION = "business_ca_document_metadata"
-CA_CLIENTS_COLLECTION = "business_ca_clients"
-BUSINESS_DOCUMENT_ATTACHMENTS_COLLECTION = "business_document_attachments"
+# Collection names live in the leaf module collections.py; kept here as
+# attributes because services/* and callers read them as business_service.X.
+PARTIES_COLLECTION = _collections.PARTIES_COLLECTION
+VOUCHERS_COLLECTION = _collections.VOUCHERS_COLLECTION
+VOUCHER_COUNTERS_COLLECTION = _collections.VOUCHER_COUNTERS_COLLECTION
+SALES_INVOICES_COLLECTION = _collections.SALES_INVOICES_COLLECTION
+PURCHASE_BILLS_COLLECTION = _collections.PURCHASE_BILLS_COLLECTION
+INVOICE_SETTINGS_COLLECTION = _collections.INVOICE_SETTINGS_COLLECTION
+ADMIN_SETTINGS_COLLECTION = _collections.ADMIN_SETTINGS_COLLECTION
+GST_PERIOD_LOCKS_COLLECTION = _collections.GST_PERIOD_LOCKS_COLLECTION
+CREDIT_NOTES_COLLECTION = _collections.CREDIT_NOTES_COLLECTION
+DEBIT_NOTES_COLLECTION = _collections.DEBIT_NOTES_COLLECTION
+GST_SETTLEMENTS_COLLECTION = _collections.GST_SETTLEMENTS_COLLECTION
+CA_DOCUMENTS_COLLECTION = _collections.CA_DOCUMENTS_COLLECTION
+CA_CLIENTS_COLLECTION = _collections.CA_CLIENTS_COLLECTION
+BUSINESS_DOCUMENT_ATTACHMENTS_COLLECTION = _collections.BUSINESS_DOCUMENT_ATTACHMENTS_COLLECTION
 
 _logger = logging.getLogger(__name__)
 BUSINESS_ATTACHMENT_STORAGE_DIR = Path(__file__).resolve().parent / "data" / "uploads" / "attachments"
@@ -272,11 +275,6 @@ async def _reserve_voucher_number(
         seq = int(existing) + 1
     return f"{_voucher_prefix(voucher_type)}-{financial_year}-{seq:06d}"
 
-
-# Mongo index bootstrap moved to services/indexes.py
-from app.modules.business.services.indexes import (  # noqa: E402
-    ensure_business_indexes as ensure_business_indexes,
-)
 
 # Typed vouchers moved to services/vouchers.py
 from app.modules.business.services.vouchers import (  # noqa: E402

@@ -22,7 +22,7 @@ from app.db.mongo import get_collection
 from app.db.postgres import close_postgres, create_postgres_tables, get_session_factory, init_postgres
 from app.modules.business import seed as business_seed
 from app.modules.business.service import CA_DOCUMENTS_COLLECTION
-from app.modules.business.service import ensure_business_indexes
+from app.modules.business.services.indexes import ensure_business_indexes
 
 
 CA_DEMO_FIRMS: tuple[dict[str, Any], ...] = (
