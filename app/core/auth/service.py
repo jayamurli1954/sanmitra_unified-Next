@@ -11,6 +11,7 @@ import httpx
 
 _service_logger = logging.getLogger(__name__)
 
+from app.core.log_safety import log_safe, mask_email, mask_phone
 from app.config import get_settings
 from app.core.auth.registration_policy import resolve_self_service_tenant_id
 from app.core.auth.security import create_access_token, create_refresh_token, decode_token, verify_password
@@ -52,7 +53,7 @@ async def _repair_demo_mitrabooks_login(email: str, password: str) -> dict | Non
         "MitraBooks demo login repair check: bootstrap=%s password_configured=%s email=%s allowed_email=%s",
         bool(settings.DEMO_MITRABOOKS_BOOTSTRAP),
         password_configured,
-        normalized_email,
+        mask_email(normalized_email),
         normalized_email in allowed_emails,
     )
 
@@ -72,7 +73,7 @@ async def _repair_demo_mitrabooks_login(email: str, password: str) -> dict | Non
     resolved_user = await get_user_by_email(normalized_email)
     _service_logger.info(
         "MitraBooks demo login repair applied: email=%s tenant_id=%s resolved=%s",
-        normalized_email,
+        mask_email(normalized_email),
         settings.DEMO_MITRABOOKS_TENANT_ID,
         bool(resolved_user or user),
     )
@@ -344,7 +345,7 @@ async def _deliver_otp_via_twilio(*, mobile: str, code: str, expires_in: int) ->
                 auth=(sid, token),
             )
     except Exception as exc:
-        _service_logger.error("Twilio HTTP request failed for %s: %s", mobile, exc, exc_info=True)
+        _service_logger.error("Twilio HTTP request failed for %s: %s", mask_phone(mobile), exc, exc_info=True)
         raise HTTPException(status_code=502, detail="OTP delivery failed. Please try again.") from exc
 
     if response.status_code >= 400:
@@ -355,7 +356,7 @@ async def _deliver_otp_via_twilio(*, mobile: str, code: str, expires_in: int) ->
             twilio_msg = response.text
         _service_logger.error(
             "Twilio OTP delivery failed for %s: status=%d message=%s",
-            mobile, response.status_code, twilio_msg,
+            mask_phone(mobile), response.status_code, log_safe(twilio_msg),
         )
         raise HTTPException(status_code=502, detail="OTP delivery failed. Please try again.")
 

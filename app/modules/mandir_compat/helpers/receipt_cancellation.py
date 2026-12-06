@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.accounting.models.entities import JournalEntry
 from app.accounting.service import reverse_journal_entry
 from app.modules.mandir_compat import router as mandir_router
@@ -201,7 +202,7 @@ async def _cancel_mandir_receipt_source(
             },
         )
     except Exception:
-        mandir_router.logger.warning("Failed to write audit event for %s receipt cancellation %s", source_kind, source_id, exc_info=True)
+        mandir_router.logger.warning("Failed to write audit event for %s receipt cancellation %s", log_safe(source_kind), log_safe(source_id), exc_info=True)
 
     updated = {**existing, **patch}
     return mandir_router._mandir_donation_view(updated) if source_kind == "donation" else mandir_router._mandir_seva_booking_view(updated)

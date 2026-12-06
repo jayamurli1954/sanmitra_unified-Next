@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from fastapi import BackgroundTasks
 
+from app.core.log_safety import log_safe
 from app.config import get_settings
 from app.modules.legal_compat.citation_relevance import (
     filter_citations_by_relevance as _filter_citations_by_relevance,
@@ -688,11 +689,13 @@ async def build_hybrid_legal_response(
     relevant_citations, dropped_citations = _filter_citations_by_relevance(citations, current_query)
     jurisdiction, missing_jurisdiction = resolve_jurisdiction(current_query)
 
-    query_preview = (current_query or "")[:80]
+    query_preview = log_safe((current_query or "")[:80])
+    log_tenant = log_safe(tenant_id)
+    log_app = log_safe(app_key)
     _logger.info(
         "hybrid_response tenant=%s app=%s rag_citations=%d relevant=%d dropped=%d jurisdiction=%r missing_jurisdiction=%s query=%r",
-        tenant_id,
-        app_key,
+        log_tenant,
+        log_app,
         len(citations),
         len(relevant_citations),
         len(dropped_citations),
@@ -712,8 +715,8 @@ async def build_hybrid_legal_response(
     if _FABRICATION_REQUEST_RE.search(current_query or ""):
         _logger.info(
             "hybrid_response path=fabrication_refused tenant=%s app=%s query=%r",
-            tenant_id,
-            app_key,
+            log_tenant,
+            log_app,
             query_preview,
         )
         return apply_research_trust_layers(
@@ -746,8 +749,8 @@ async def build_hybrid_legal_response(
         if offline_early["strategy"] == "deterministic_indian_acts_list" or not relevant_citations:
             _logger.info(
                 "hybrid_response path=authorized_offline tenant=%s app=%s strategy=%s",
-                tenant_id,
-                app_key,
+                log_tenant,
+                log_app,
                 offline_early["strategy"],
             )
             return _finalize_offline_or_payload(
@@ -761,8 +764,8 @@ async def build_hybrid_legal_response(
         if offline_early:
             _logger.info(
                 "hybrid_response path=offline_fallback_no_rag tenant=%s app=%s strategy=%s",
-                tenant_id,
-                app_key,
+                log_tenant,
+                log_app,
                 offline_early["strategy"],
             )
             return _finalize_offline_or_payload(
@@ -772,8 +775,8 @@ async def build_hybrid_legal_response(
             )
         _logger.info(
             "hybrid_response path=insufficient_sources tenant=%s app=%s",
-            tenant_id,
-            app_key,
+            log_tenant,
+            log_app,
         )
         return apply_research_trust_layers(
             insufficient_sources_response(
@@ -818,8 +821,8 @@ async def build_hybrid_legal_response(
         _logger.info(
             "hybrid_response path=%s tenant=%s app=%s format=%s response_len=%d",
             path,
-            tenant_id,
-            app_key,
+            log_tenant,
+            log_app,
             format_mode,
             len(response_text),
         )
@@ -840,8 +843,8 @@ async def build_hybrid_legal_response(
             _logger.warning(
                 "hybrid_response path=%s_audit_refused tenant=%s app=%s; trying next fallback",
                 path,
-                tenant_id,
-                app_key,
+                log_tenant,
+                log_app,
             )
         return accepted
 
@@ -878,8 +881,8 @@ async def build_hybrid_legal_response(
         response_text += _CLOSING_DISCLAIMER
         _logger.warning(
             "hybrid_response path=rag_extractive tenant=%s app=%s strategy=%s citations=%d",
-            tenant_id,
-            app_key,
+            log_tenant,
+            log_app,
             rag_strategy,
             len(relevant_citations),
         )
@@ -915,8 +918,8 @@ async def build_hybrid_legal_response(
             _logger.warning(
                 "hybrid_response path=authorized_offline_after_audit_refuse "
                 "tenant=%s app=%s strategy=%s",
-                tenant_id,
-                app_key,
+                log_tenant,
+                log_app,
                 authorized["strategy"],
             )
             return _finalize_offline_or_payload(
@@ -933,8 +936,8 @@ async def build_hybrid_legal_response(
         _logger.warning(
             "hybrid_response path=authorized_offline_after_provider_fail "
             "tenant=%s app=%s strategy=%s",
-            tenant_id,
-            app_key,
+            log_tenant,
+            log_app,
             authorized["strategy"],
         )
         return _finalize_offline_or_payload(
@@ -945,7 +948,7 @@ async def build_hybrid_legal_response(
 
     _logger.warning(
         "hybrid_response path=provider_unavailable tenant=%s app=%s (no API key or empty response)",
-        tenant_id, app_key,
+        log_tenant, log_app,
     )
     return apply_research_trust_layers(
         finalize_research_response(

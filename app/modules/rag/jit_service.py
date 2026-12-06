@@ -12,6 +12,7 @@ try:
 except ImportError:  # pragma: no cover - staging may omit PyMuPDF
     fitz = None  # type: ignore[assignment]
 
+from app.core.log_safety import log_safe
 from app.modules.rag.legal_act_registry import detect_legal_act, legal_act_metadata_filter, should_trigger_jit
 from app.services.legal_web_search import legal_web_search
 from app.modules.rag.schemas import RagIngestRequest, RagLegalMetadata
@@ -27,7 +28,7 @@ def schedule_jit_if_needed(query: str, tenant_id: str, app_key: str) -> None:
     try:
         asyncio.create_task(trigger_jit_ingestion(query, tenant_id, app_key))
     except Exception:
-        logger.exception("JIT trigger skipped tenant=%s app=%s", tenant_id, app_key)
+        logger.exception("JIT trigger skipped tenant=%s app=%s", log_safe(tenant_id), log_safe(app_key))
 
 
 async def trigger_jit_ingestion(query: str, tenant_id: str, app_key: str):
@@ -141,4 +142,4 @@ async def trigger_jit_ingestion(query: str, tenant_id: str, app_key: str):
         print(f"JIT Ingestion complete: {act_name}")
 
     except Exception as e:
-        logger.error(f"JIT Ingestion failed for query '{query}': {e}")
+        logger.error("JIT Ingestion failed for query '%s': %s", log_safe(query), e)

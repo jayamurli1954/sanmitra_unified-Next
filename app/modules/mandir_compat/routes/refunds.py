@@ -19,6 +19,7 @@ from uuid import uuid4
 from fastapi import Depends, Header, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.core.auth.dependencies import get_current_user
 from app.core.audit.service import log_audit_event
 from app.core.tenants.app_resolvers import resolve_mandir_tenant
@@ -75,7 +76,7 @@ async def _audit_mandir_refund_event(
             old_value={"status": old_status}, new_value={"status": new_status},
         )
     except Exception:
-        _logger.warning("Failed to write refund audit event action=%s request=%s", action, request_id, exc_info=True)
+        _logger.warning("Failed to write refund audit event action=%s request=%s", log_safe(action), log_safe(request_id), exc_info=True)
 
 
 @router.get("/refund-requests", dependencies=_MANDIR_ADMIN_ROUTE_DEPS)

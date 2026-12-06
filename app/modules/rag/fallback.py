@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.core.log_safety import log_safe
 from app.config import get_settings
 
 _logger = logging.getLogger(__name__)
@@ -50,11 +51,11 @@ def log_rag_refusal(
 ) -> None:
     _logger.info(
         "rag_refusal tenant=%s app=%s reason=%s strategy=%s query=%r",
-        tenant_id,
-        app_key,
-        reason,
-        strategy,
-        (query or "")[:80],
+        log_safe(tenant_id),
+        log_safe(app_key),
+        log_safe(reason),
+        log_safe(strategy),
+        log_safe((query or "")[:80]),
     )
 
 

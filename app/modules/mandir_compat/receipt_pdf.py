@@ -39,6 +39,7 @@ try:
 except Exception:
     HTML = None
 
+from app.core.log_safety import log_safe
 from app.modules.mandir_compat import router as mandir_router
 from app.modules.mandir_compat.donation_compliance import donation_compliance_receipt_note
 
@@ -872,13 +873,13 @@ async def _resolve_temple_receipt_profile(
         if not temple_doc:
             temple_doc = await mandir_router.get_collection("mandir_temples").find_one({"tenant_id": tenant_id}) or {}
     except Exception as exc:
-        logger.warning("Mandir receipt temple profile lookup failed for tenant=%s app=%s: %s", tenant_id, app_key, exc)
+        logger.warning("Mandir receipt temple profile lookup failed for tenant=%s app=%s: %s", log_safe(tenant_id), log_safe(app_key), exc)
 
     lang_doc: dict[str, Any] = {}
     try:
         lang_doc = await mandir_router.get_collection("mandir_panchang_settings").find_one({"tenant_id": tenant_id, "app_key": app_key}) or {}
     except Exception as exc:
-        logger.warning("Mandir receipt language lookup failed for tenant=%s app=%s: %s", tenant_id, app_key, exc)
+        logger.warning("Mandir receipt language lookup failed for tenant=%s app=%s: %s", log_safe(tenant_id), log_safe(app_key), exc)
 
     temple_profile = _build_temple_receipt_profile(temple_doc)
     selected_language = _normalize_local_language(

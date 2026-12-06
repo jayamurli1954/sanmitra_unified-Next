@@ -5,6 +5,7 @@ import asyncio
 import calendar
 import csv
 import json
+import logging
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -111,6 +112,8 @@ from app.modules.housing_compat.service import (
     final_close_financial_year,
 )
 
+_members_logger = logging.getLogger(__name__)
+
 
 @router.post("/member-onboarding", response_model=MemberResponse)
 @router.post("/member-onboarding/", response_model=MemberResponse)
@@ -163,7 +166,11 @@ async def member_onboarding_bulk_import(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}") from exc
+        _members_logger.warning("Bulk member upload parse failed: %s", type(exc).__name__, exc_info=True)
+        raise HTTPException(
+            status_code=400,
+            detail="Failed to parse file. Please upload a valid CSV or XLSX file.",
+        ) from exc
 
     if not rows:
         raise HTTPException(status_code=400, detail="No data rows found in uploaded file")
@@ -187,9 +194,13 @@ async def member_onboarding_bulk_import(
         except HTTPException as exc:
             failed += 1
             errors.append({"row": idx, "error": str(exc.detail)})
-        except Exception as exc:
+        except (ValueError, TypeError):
             failed += 1
-            errors.append({"row": idx, "error": str(exc)})
+            errors.append({"row": idx, "error": "Invalid member data in this row"})
+        except Exception:
+            failed += 1
+            _members_logger.exception("Bulk member import failed for row %s", idx)
+            errors.append({"row": idx, "error": "Unexpected error while importing this row"})
 
     return {
         "status": "completed",
@@ -250,8 +261,11 @@ async def onboarding_import_flats(
                 ),
             )
             imported += 1
-        except Exception as exc:
-            errors.append({"row": index, "error": str(exc)})
+        except (ValueError, TypeError):
+            errors.append({"row": index, "error": "Invalid flat data in this row (check floor, area_sqft, bedrooms)"})
+        except Exception:
+            _members_logger.exception("Flat import failed for row %s", index)
+            errors.append({"row": index, "error": "Unexpected error while importing this row"})
     return {"status": "ok", "imported": imported, "errors": errors, "total_rows": len(rows)}
 
 

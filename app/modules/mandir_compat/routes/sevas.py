@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import Depends, File, Header, HTTPException, Query, Response, UploadFile
 
+from app.core.log_safety import log_safe
 from app.core.auth.dependencies import get_current_user
 from app.core.tenants.app_resolvers import resolve_mandir_tenant
 from app.modules.mandir_compat import router as mandir_router
@@ -53,7 +54,7 @@ async def list_sevas(
         )
         return [mandir_router._serialize_seva_doc(row) for row in rows]
     except Exception as exc:
-        mandir_router.logger.error("Failed to list sevas for tenant=%s: %s", tenant_id, exc, exc_info=True)
+        mandir_router.logger.error("Failed to list sevas for tenant=%s: %s", log_safe(tenant_id), exc, exc_info=True)
         return []
 
 

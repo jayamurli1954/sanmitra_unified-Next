@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.log_safety import log_safe
 import logging
 import re
 from typing import Any
@@ -204,8 +205,8 @@ async def query_rag_for_legal_research(
     except Exception as exc:
         _logger.warning(
             "legal_research rag_query failed tenant=%s app=%s err=%s",
-            tenant_id,
-            app_key,
+            log_safe(tenant_id),
+            log_safe(app_key),
             type(exc).__name__,
             exc_info=True,
         )

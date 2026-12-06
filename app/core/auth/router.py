@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from app.core.log_safety import log_safe, mask_email
 from app.core.rate_limiting import limiter
 
 _auth_logger = logging.getLogger(__name__)
@@ -402,7 +403,7 @@ async def register_request(payload: dict, request: Request):
     )
 
     if not sent:
-        _auth_logger.error("Activation email delivery failed for %s: %s", email, error)
+        _auth_logger.error("Activation email delivery failed for %s: %s", mask_email(email), log_safe(error))
         if not settings.AUTH_EMAIL_DEBUG_RETURN_LINK:
             raise HTTPException(status_code=503, detail="Activation email could not be sent. Please try again later.")
 
@@ -512,7 +513,7 @@ async def forgot_password(payload: dict, request: Request, app_key: str = Depend
     )
 
     if not sent:
-        _auth_logger.error("Password reset email delivery failed for %s: %s", email, error)
+        _auth_logger.error("Password reset email delivery failed for %s: %s", mask_email(email), log_safe(error))
         if not settings.AUTH_EMAIL_DEBUG_RETURN_LINK:
             raise HTTPException(status_code=503, detail="Password reset email could not be sent. Please try again later.")
 

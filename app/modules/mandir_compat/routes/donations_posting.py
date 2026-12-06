@@ -14,6 +14,7 @@ from fastapi import Depends, Header, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe, mask_phone
 from app.accounting.models.entities import JournalEntry
 from app.accounting.schemas import JournalLineIn, JournalPostRequest
 from app.core.auth.dependencies import get_current_user
@@ -233,7 +234,7 @@ async def create_donation(
             pincode=devotee_pincode,
         )
     except Exception as exc:
-        mandir_router.logger.warning("Donation saved but devotee upsert failed for tenant=%s phone=%s: %s", tenant_id, devotee_phone, exc)
+        mandir_router.logger.warning("Donation saved but devotee upsert failed for tenant=%s phone=%s: %s", log_safe(tenant_id), mask_phone(devotee_phone), exc)
 
     return mandir_router._mandir_donation_view(donation)
 
@@ -375,14 +376,14 @@ async def approve_mandir_in_kind_valuation(
                     {"$set": {"status": "compensated", "updated_at": now}}, upsert=False,
                 )
             except Exception:
-                mandir_router.logger.exception("Failed to mark compensated inventory receipt donation=%s", donation_id)
+                mandir_router.logger.exception("Failed to mark compensated inventory receipt donation=%s", log_safe(donation_id))
         try:
             await collection.update_one(
                 query, {"$set": {"status": "pending_valuation", "valuation_status": "pending_approval", "updated_at": now}},
                 upsert=False,
             )
         except Exception:
-            mandir_router.logger.exception("Failed to restore pending valuation state donation=%s", donation_id)
+            mandir_router.logger.exception("Failed to restore pending valuation state donation=%s", log_safe(donation_id))
         raise HTTPException(status_code=500, detail="Valuation persistence failed; accounting was reversed") from exc
     return mandir_router._mandir_donation_view({**donation, **patch})
 
@@ -504,8 +505,9 @@ async def reconcile_donation_posting(
                 idempotency_key=idempotency_key,
             )
             posted += 1
-        except Exception as exc:
-            errors.append({"donation_id": donation_id, "error": str(exc)})
+        except Exception:
+            mandir_router.logger.exception("Donation reconcile posting failed donation=%s", log_safe(donation_id))
+            errors.append({"donation_id": donation_id, "error": "Journal posting failed; see server logs"})
 
     return {
         "status": "ok",
@@ -573,7 +575,8 @@ async def cleanup_donation_entry(
             }
         )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to delete donation entry: {exc}") from exc
+        mandir_router.logger.exception("Failed to delete donation entry donation=%s", log_safe(donation_id))
+        raise HTTPException(status_code=500, detail="Failed to delete donation entry") from exc
 
     journal_deleted = False
     journal_status = "not_found"
@@ -590,12 +593,13 @@ async def cleanup_donation_entry(
                 await session.commit()
                 journal_deleted = True
                 journal_status = "deleted"
-        except Exception as exc:
+        except Exception:
+            mandir_router.logger.exception("Failed to delete donation journal entry donation=%s", log_safe(donation_id))
             try:
                 await session.rollback()
             except Exception:
                 pass
-            journal_status = f"delete_failed: {exc}"
+            journal_status = "delete_failed"
 
     return {
         "status": "deleted",

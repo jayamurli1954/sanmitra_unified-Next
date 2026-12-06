@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.accounting.models.entities import Account
 from app.modules.mandir_compat import router as mandir_router
 from app.modules.mandir_compat.helpers import legacy_coa as _legacy_coa
@@ -313,12 +314,12 @@ async def _ensure_default_mandir_sql_accounts_safe(
         if raise_on_failure:
             mandir_router.logger.error(
                 "COA normalization failed for tenant %s - aborting posting: %s",
-                tenant_id, exc, exc_info=True,
+                log_safe(tenant_id), exc, exc_info=True,
             )
             raise HTTPException(
                 status_code=503,
                 detail="Accounting setup is incomplete. Please retry in a moment or contact support.",
             ) from exc
-        mandir_router.logger.warning("Skipped COA normalization for tenant %s due to: %s", tenant_id, exc)
+        mandir_router.logger.warning("Skipped COA normalization for tenant %s due to: %s", log_safe(tenant_id), exc)
         return
 

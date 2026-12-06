@@ -16,6 +16,7 @@ from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
+from app.core.log_safety import log_safe
 from app.config import get_settings
 from app.db.mongo import get_collection
 
@@ -488,14 +489,14 @@ async def register_official_form(
         # DB record was inserted; roll it back to keep DB and filesystem in sync.
         _form_logger.error(
             "File write failed for form_id=%s after DB insert; rolling back DB record: %s",
-            form_id, exc,
+            log_safe(form_id), exc,
         )
         try:
             await collection.delete_one({"form_id": form_id})
         except Exception as rollback_exc:
             _form_logger.error(
                 "Rollback of DB record for form_id=%s also failed: %s",
-                form_id, rollback_exc,
+                log_safe(form_id), rollback_exc,
             )
         raise
 

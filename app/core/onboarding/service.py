@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from uuid import uuid4
 
+from app.core.log_safety import mask_email
 from app.config import get_settings
 from app.core.auth.password_policy import validate_password_policy
 from app.core.auth.security import hash_password
@@ -317,7 +318,7 @@ async def _send_onboarding_email(
         await asyncio.to_thread(_send)
     except Exception as exc:
         error = str(exc)
-        _onboarding_logger.warning("Failed to send onboarding approval email to %s: %s", normalized_email, exc)
+        _onboarding_logger.warning("Failed to send onboarding approval email to %s: %s", mask_email(normalized_email), exc)
         await log_email_delivery_attempt(
             module="onboarding",
             action="onboarding_approval",

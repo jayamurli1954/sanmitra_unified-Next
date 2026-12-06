@@ -6,6 +6,7 @@ import logging
 import re
 import textwrap
 from urllib.parse import quote, quote_plus, urlparse
+from app.core.log_safety import log_safe
 from app.modules.legal_compat.safe_xml import Element, fromstring as xml_fromstring
 
 _legal_logger = logging.getLogger(__name__)
@@ -1188,7 +1189,7 @@ async def major_cases(
             if len(cases) >= 10:
                 break
     except Exception as exc:
-        _legal_logger.error("Major-cases DB query failed for tenant %s: %s", tenant_id, exc, exc_info=True)
+        _legal_logger.error("Major-cases DB query failed for tenant %s: %s", log_safe(tenant_id), exc, exc_info=True)
         cases = []
 
     if len(cases) < 10:
@@ -1299,7 +1300,7 @@ async def legal_news(
             if len(news) >= 10:
                 break
     except Exception as exc:
-        _legal_logger.error("Legal-news DB query failed for tenant %s: %s", tenant_id, exc, exc_info=True)
+        _legal_logger.error("Legal-news DB query failed for tenant %s: %s", log_safe(tenant_id), exc, exc_info=True)
         news = []
 
     if len(news) < 10:
@@ -1723,7 +1724,7 @@ async def v2_templates(
             limit=120,
         )
     except Exception as exc:
-        _legal_logger.warning("list_official_forms failed for tenant %s: %s", tenant_id, exc, exc_info=True)
+        _legal_logger.warning("list_official_forms failed for tenant %s: %s", log_safe(tenant_id), exc, exc_info=True)
         official_items = []
 
     for item in official_items:
@@ -1746,7 +1747,7 @@ async def v2_template_categories(
     try:
         official_items = await list_official_forms(tenant_id=tenant_id, app_key=app_key, limit=500)
     except Exception as exc:
-        _legal_logger.warning("list_official_forms (categories) failed for tenant %s: %s", tenant_id, exc, exc_info=True)
+        _legal_logger.warning("list_official_forms (categories) failed for tenant %s: %s", log_safe(tenant_id), exc, exc_info=True)
         official_items = []
 
     if official_items:
@@ -2165,7 +2166,7 @@ async def list_professional_diary(
         cursor = entries_col.find({"tenant_id": tenant_id, "app_key": app_key}).sort("created_at", -1).limit(limit)
         entries = await cursor.to_list(length=limit)
     except Exception as exc:
-        _legal_logger.error("Diary list failed for tenant %s: %s", tenant_id, exc, exc_info=True)
+        _legal_logger.error("Diary list failed for tenant %s: %s", log_safe(tenant_id), exc, exc_info=True)
         entries = []
 
     items = [
@@ -2213,7 +2214,7 @@ async def create_professional_diary(
         entries_col = get_collection("legal_diary_entries")
         await entries_col.insert_one(doc)
     except Exception as exc:
-        _legal_logger.error("Diary insert failed for tenant %s: %s", tenant_id, exc, exc_info=True)
+        _legal_logger.error("Diary insert failed for tenant %s: %s", log_safe(tenant_id), exc, exc_info=True)
 
     return {
         "entry_id": entry_id,

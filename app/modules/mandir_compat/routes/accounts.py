@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.accounting.models.entities import Account
 from app.core.auth.dependencies import get_current_user
 from app.db.postgres import get_async_session
@@ -127,8 +128,8 @@ async def mandir_accounts_update(
             await session.rollback()
             mandir_router.logger.warning(
                 "Failed to sync SQL account name for tenant %s code %s: %s",
-                tenant_id,
-                account_code,
+                log_safe(tenant_id),
+                log_safe(account_code),
                 exc,
             )
 
@@ -155,7 +156,7 @@ async def mandir_accounts_update(
             new_value=new_value,
         )
     except Exception as exc:
-        mandir_router.logger.warning("Failed to write COA update audit log for tenant %s: %s", tenant_id, exc)
+        mandir_router.logger.warning("Failed to write COA update audit log for tenant %s: %s", log_safe(tenant_id), exc)
 
     updated_doc = await accounts.find_one(update_query)
     if not updated_doc:

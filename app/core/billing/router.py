@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request, Header, HTTPException
+from app.core.log_safety import log_safe
 from app.core.billing.pricing import get_product_pricing
 from app.core.billing.service import billing_service
 import logging
@@ -45,7 +46,7 @@ async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(
     try:
         data = await request.json()
         event = data.get("event")
-        logger.info(f"Received Razorpay Webhook: {event}")
+        logger.info("Received Razorpay Webhook: %s", log_safe(event))
 
         if event in ["payment.captured", "subscription.charged", "order.paid"]:
             result = await billing_service.handle_payment_success(data)

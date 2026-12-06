@@ -12,6 +12,7 @@ from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.accounting.service import (
     AccountingNotFoundError as AccountingNotFoundError,
     AccountingValidationError as AccountingValidationError,
@@ -200,7 +201,7 @@ async def _compensate_gst_settlement_failure(
             )
         except Exception:
             unlock_failed = True
-            _logger.exception("GST period unlock failed during settlement compensation for %s", period)
+            _logger.exception("GST period unlock failed during settlement compensation for %s", log_safe(period))
 
     try:
         await reverse_journal_entry(
@@ -215,7 +216,7 @@ async def _compensate_gst_settlement_failure(
         )
     except Exception:
         reverse_failed = True
-        _logger.exception("GST settlement journal reversal failed during compensation for %s", period)
+        _logger.exception("GST settlement journal reversal failed during compensation for %s", log_safe(period))
 
     if unlock_failed and reverse_failed:
         raise AccountingValidationError(

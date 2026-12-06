@@ -191,8 +191,8 @@ def parse_mis_excel(
         dimensions_raw = raw.get("dimensions_json") or raw.get("dimensions")
         try:
             normalized["dimensions"] = _parse_dimensions(dimensions_raw)
-        except Exception as exc:
-            errors.append({"row": row_no, "column": "dimensions", "message": str(exc)})
+        except Exception:
+            errors.append({"row": row_no, "column": "dimensions", "message": "dimensions must be a JSON object"})
             continue
 
         # Metric coercion

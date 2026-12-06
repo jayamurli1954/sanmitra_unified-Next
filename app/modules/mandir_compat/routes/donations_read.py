@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from app.core.log_safety import log_safe
 from app.core.auth.dependencies import get_current_user
 from app.modules.mandir_compat import router as mandir_router
 from app.modules.mandir_compat.router import router
@@ -58,7 +59,7 @@ async def list_donations(
         fetch_limit = 2000 if any([q, from_date, to_date, payment_mode]) else min(limit + offset, 2000)
         rows = await col.find({"tenant_id": tenant_id, "app_key": app_key}).sort("created_at", -1).limit(fetch_limit).to_list(length=fetch_limit)
     except Exception as exc:
-        mandir_router.logger.error("Failed to list donations for tenant=%s: %s", tenant_id, exc, exc_info=True)
+        mandir_router.logger.error("Failed to list donations for tenant=%s: %s", log_safe(tenant_id), exc, exc_info=True)
         rows = []
 
     viewed = [mandir_router._mandir_donation_view(row) for row in rows]

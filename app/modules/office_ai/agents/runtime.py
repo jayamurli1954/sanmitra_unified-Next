@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
+from app.core.log_safety import log_safe
 from app.modules.office_ai.agents import compliance_calendar, delivery, morning_brief, store
 from app.modules.office_ai.agents.snapshot import SnapshotError
 from app.modules.office_ai.agents.sources import DATA_SOURCES, resolve_snapshot
@@ -254,6 +255,6 @@ async def run_agent(
     except SnapshotError as exc:
         return await store.finish_run(tenant_id=tenant_id, run_id=run["id"], status="failed", error=str(exc))
     except Exception as exc:
-        _logger.exception("agent %s failed for tenant %s", agent_key, tenant_id)
+        _logger.exception("agent %s failed for tenant %s", log_safe(agent_key), log_safe(tenant_id))
         return await store.finish_run(tenant_id=tenant_id, run_id=run["id"], status="failed",
                                       error=f"internal error ({type(exc).__name__})")

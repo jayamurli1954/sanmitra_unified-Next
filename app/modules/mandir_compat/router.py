@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
+from app.core.log_safety import log_safe
 from app.core.auth.dependencies import get_current_user
 from app.core.modules.dependencies import require_enabled_module
 from app.core.permissions.rbac import Role, require_roles
@@ -245,7 +246,7 @@ async def mandir_panchang_on_date(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid date format. Use YYYY-MM-DD: {str(e)}")
     except Exception as e:
-        logger.error(f"Error calculating panchang for date {target_date}: {e}", exc_info=True)
+        logger.error("Error calculating panchang for date %s: %s", log_safe(target_date), e, exc_info=True)
         raise HTTPException(
             status_code=500,
             detail=f"Failed to calculate panchang: {str(e)}"
@@ -299,7 +300,7 @@ async def mandir_panchang_on_date_full(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid date format. Use YYYY-MM-DD: {str(e)}")
     except Exception as e:
-        logger.error(f"Error calculating panchang for date {target_date}: {e}", exc_info=True)
+        logger.error("Error calculating panchang for date %s: %s", log_safe(target_date), e, exc_info=True)
         raise HTTPException(
             status_code=500,
             detail=f"Failed to calculate panchang: {str(e)}"

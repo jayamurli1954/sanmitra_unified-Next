@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.accounting.models.entities import Account
 from app.accounting.service import AccountingValidationError, get_journal_drilldown
 from app.accounting.schemas import JournalLineIn, JournalPostRequest
@@ -631,7 +632,7 @@ async def mandir_journal_trial_balance(
     try:
         return await trial_balance_report(session, tenant_id=tenant_id, as_of=as_of)
     except (ConnectionRefusedError, OSError, SQLAlchemyError) as exc:
-        mandir_router.logger.exception("Trial balance query failed", extra={"tenant_id": tenant_id, "as_of": as_of.isoformat()})
+        mandir_router.logger.exception("Trial balance query failed", extra={"tenant_id": log_safe(tenant_id), "as_of": as_of.isoformat()})
         raise HTTPException(status_code=503, detail="Accounting database unavailable. Please retry shortly.") from exc
 
 

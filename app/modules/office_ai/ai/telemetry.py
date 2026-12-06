@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.core.log_safety import log_safe
 from app.modules.office_ai.ai.provider_base import ProviderResult
 from app.modules.office_ai.models import TELEMETRY_COLLECTION, ensure_indexes, new_object_id, utcnow
 from app.db.mongo import get_collection
@@ -39,5 +40,5 @@ async def record_telemetry(
     try:
         await get_collection(TELEMETRY_COLLECTION).insert_one(doc)
     except Exception as exc:
-        _logger.warning("telemetry_write_failed tenant=%s feature=%s err=%s", tenant_id, feature, type(exc).__name__)
+        _logger.warning("telemetry_write_failed tenant=%s feature=%s err=%s", log_safe(tenant_id), log_safe(feature), type(exc).__name__)
     return str(doc_id)

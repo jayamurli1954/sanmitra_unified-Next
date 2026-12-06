@@ -114,8 +114,8 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
 
         try:
             app_key = validate_app_key(request.headers.get("X-App-Key")) or resolve_app_key(None)
-        except InvalidAppKeyError as exc:
-            return JSONResponse(status_code=400, content={"detail": str(exc)})
+        except InvalidAppKeyError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid X-App-Key header"})
 
         tenant_token = _tenant_id_ctx.set(tenant_id)
         app_token = _app_key_ctx.set(app_key)

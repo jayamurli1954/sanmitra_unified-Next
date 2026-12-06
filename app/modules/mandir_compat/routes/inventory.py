@@ -13,6 +13,7 @@ from uuid import uuid4
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.log_safety import log_safe
 from app.accounting.schemas import JournalLineIn, JournalPostRequest
 from app.core.auth.dependencies import get_current_user
 from app.core.tenants.app_resolvers import resolve_mandir_tenant
@@ -366,7 +367,7 @@ async def approve_mandir_inventory_consumption(
                 {"$set": {"status": "compensated", "updated_at": now}}, upsert=False,
             )
         except Exception:
-            mandir_router.logger.exception("Failed to mark compensated inventory issue consumption=%s", consumption_id)
+            mandir_router.logger.exception("Failed to mark compensated inventory issue consumption=%s", log_safe(consumption_id))
         try:
             await collection.update_one(
                 query,
@@ -378,7 +379,7 @@ async def approve_mandir_inventory_consumption(
                 upsert=False,
             )
         except Exception:
-            mandir_router.logger.exception("Failed to restore pending inventory consumption=%s", consumption_id)
+            mandir_router.logger.exception("Failed to restore pending inventory consumption=%s", log_safe(consumption_id))
         raise HTTPException(status_code=500, detail="Consumption persistence failed; accounting was reversed") from exc
     return mandir_router._sanitize_mongo_doc({**existing, **patch})
 

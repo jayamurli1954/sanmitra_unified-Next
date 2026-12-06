@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from tavily import TavilyClient
 
+from app.core.log_safety import log_safe
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -181,7 +182,7 @@ class LegalWebSearchService:
             }
 
         except TimeoutError:
-            logger.error(f"Web search timeout for query: {query}")
+            logger.error("Web search timeout for query: %s", log_safe(query))
             return {
                 "success": False,
                 "error": f"Search timeout after {self.timeout}s",
@@ -190,10 +191,10 @@ class LegalWebSearchService:
                 "source": "error"
             }
         except Exception as e:
-            logger.error(f"Web search failed for query '{query}': {e}", exc_info=True)
+            logger.error("Web search failed for query '%s': %s", log_safe(query), e, exc_info=True)
             return {
                 "success": False,
-                "error": str(e),
+                "error": "Web search failed",
                 "query": query,
                 "results": [],
                 "source": "error"
@@ -265,7 +266,7 @@ class LegalWebSearchService:
             }
 
         except TimeoutError:
-            logger.error(f"Judgement search timeout for query: {query}")
+            logger.error("Judgement search timeout for query: %s", log_safe(query))
             return {
                 "success": False,
                 "error": f"Search timeout after {self.timeout}s",
@@ -274,10 +275,10 @@ class LegalWebSearchService:
                 "judgements": [],
             }
         except Exception as e:
-            logger.error(f"Judgement search failed for query '{query}': {e}", exc_info=True)
+            logger.error("Judgement search failed for query '%s': %s", log_safe(query), e, exc_info=True)
             return {
                 "success": False,
-                "error": str(e),
+                "error": "Web search failed",
                 "query": query,
                 "court": court,
                 "judgements": [],
@@ -378,7 +379,7 @@ class LegalWebSearchService:
             }
 
         except TimeoutError:
-            logger.warning(f"Web search timeout for RAG enrichment: {query}")
+            logger.warning("Web search timeout for RAG enrichment: %s", log_safe(query))
             return {
                 "context": "",
                 "success": False,
@@ -387,11 +388,11 @@ class LegalWebSearchService:
                 "metadata": {"source": "timeout"}
             }
         except Exception as e:
-            logger.error(f"Web search failed for RAG enrichment '{query}': {e}", exc_info=True)
+            logger.error("Web search failed for RAG enrichment '%s': %s", log_safe(query), e, exc_info=True)
             return {
                 "context": "",
                 "success": False,
-                "error": str(e),
+                "error": "Web search failed",
                 "query": query,
                 "metadata": {"source": "error"}
             }

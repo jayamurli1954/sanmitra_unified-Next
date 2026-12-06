@@ -224,8 +224,12 @@ async def mandir_opening_balances_import(
                         "applied_delta": mandir_router._safe_float(delta_net),
                     }
                 )
-            except Exception as exc:
+            except ValueError as exc:
+                # App-authored validation messages (bad amount, wrong account type, ...).
                 errors.append({"row": row_number, "error": str(exc)})
+            except Exception:
+                mandir_router.logger.exception("Opening balance import failed for row %s", row_number)
+                errors.append({"row": row_number, "error": "Failed to apply opening balance for this row"})
 
         has_errors = len(errors) > 0
         success = len(updated_rows) > 0 and not has_errors
@@ -250,11 +254,12 @@ async def mandir_opening_balances_import(
         }
     except HTTPException:
         raise
-    except Exception as exc:
+    except Exception:
+        mandir_router.logger.exception("Opening balance import failed")
         return {
             "success": False,
             "status": "failed",
-            "message": f"✗ Import failed: {str(exc)}",
+            "message": "✗ Import failed due to an unexpected error. Please check the file and retry.",
             "processed_count": 0,
             "updated_count": 0,
             "skipped_count": 0,
