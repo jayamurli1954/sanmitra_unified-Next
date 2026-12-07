@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.accounting.service import AccountingNotFoundError, AccountingValidationError
 from app.core.auth.dependencies import get_current_user
 from app.core.modules.dependencies import require_enabled_module
+from app.core.permissions.rbac import Role
 from app.core.tenants.app_resolvers import resolve_business_app_tenant
 from app.db.postgres import get_async_session
 from app.modules.business import bank_recon
@@ -161,6 +162,15 @@ async def business_bank_recon_unmatch(
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+# Same roles as the voucher review route (POST /vouchers/{id}/review): only
+# these may approve a voucher, so only these may ask for immediate approval.
+_VOUCHER_APPROVER_ROLES = {Role.super_admin.value, Role.tenant_admin.value}
+
+
+def _can_approve_vouchers(current_user: dict) -> bool:
+    return str(current_user.get("role") or "") in _VOUCHER_APPROVER_ROLES
+
+
 @router.post("/bank-recon/statement-voucher", response_model=BankStatementVoucherResponse)
 async def business_bank_recon_statement_voucher(
     payload: BankStatementVoucherRequest,
@@ -173,7 +183,10 @@ async def business_bank_recon_statement_voucher(
 ):
     """Create a voucher for a bank-only statement line, such as bank charges,
     interest, or direct credits. The accounting entry is posted only through
-    the normal typed-voucher review path."""
+    the normal typed-voucher review path.
+
+    `approve: true` is honoured only for voucher approvers (tenant_admin /
+    super_admin). For anyone else the voucher stays in the approval queue."""
     context = resolve_business_app_tenant(
         current_user=current_user,
         x_tenant_id=x_tenant_id,
@@ -181,8 +194,9 @@ async def business_bank_recon_statement_voucher(
         expected_app_key="mitrabooks",
         operation="bank reconciliation statement voucher",
     )
+    approve = bool(payload.approve) and _can_approve_vouchers(current_user)
     try:
-        return await bank_recon.post_bank_statement_line_voucher(
+        result = await bank_recon.post_bank_statement_line_voucher(
             session,
             tenant_id=context.tenant_id,
             app_key=context.app_key,
@@ -193,7 +207,7 @@ async def business_bank_recon_statement_voucher(
             offset_account_code=payload.offset_account_code,
             description=payload.description,
             reference=payload.reference,
-            approve=payload.approve,
+            approve=approve,
             created_by=_created_by(current_user),
             idempotency_key=x_idempotency_key,
         )
@@ -201,6 +215,9 @@ async def business_bank_recon_statement_voucher(
         raise HTTPException(status_code=404, detail=str(exc))
     except AccountingValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    if payload.approve and not approve and isinstance(result, dict):
+        result["note"] = "The voucher is waiting for approval by a tenant admin."
+    return result
 
 
 @router.get("/banking/books")
