@@ -164,7 +164,10 @@ export function renderModules(modules = getExperienceConfig()[getCurrentExperien
     link.setAttribute("aria-disabled", module.enabled ? "false" : "true");
     link.dataset.moduleKey = module.module_key || "";
     link.dataset.frontendPath = module.frontend_path || "";
-    const mandirWorkspace = item.workspace || mandirWorkspaceFromModule(module);
+    // Platform-owner links must not also be tagged as Mandir pages: their /platform-owner/*
+    // paths map to the Mandir "platform-owners" shortcut card, and the click handler checks
+    // the Mandir tag first, so every Administration link opened that card instead.
+    const mandirWorkspace = item.platformWorkspace ? "" : (item.workspace || mandirWorkspaceFromModule(module));
     if (mandirWorkspace) {
       link.dataset.mandirWorkspace = mandirWorkspace;
     }
