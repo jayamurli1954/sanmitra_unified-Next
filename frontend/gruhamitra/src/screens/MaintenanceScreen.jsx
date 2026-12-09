@@ -3,6 +3,28 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { authService } from '../services/authService';
 
+// Local (not UTC) calendar date as YYYY-MM-DD, so early-morning IST entries aren't dated yesterday.
+const localToday = () => {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const inr = (value) => `₹${(parseFloat(value) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Success text for a recorded payment: which bills it settled and any advance kept.
+const describeCollection = (data = {}) => {
+  const allocations = Array.isArray(data.allocations) ? data.allocations : [];
+  const parts = allocations.map((row) => {
+    const period = row.month ? `${MONTH_NAMES[row.month - 1] || row.month} ${row.year || ''}`.trim() : row.bill_id;
+    return `${period}: ${inr(row.amount)} (${row.bill_status === 'paid' ? 'paid' : 'part paid'})`;
+  });
+  const advance = parseFloat(data.advance_amount) || 0;
+  if (advance > 0) parts.push(`advance kept: ${inr(advance)}`);
+  return parts.length ? `Payment recorded. ${parts.join('; ')}.` : 'Payment recorded.';
+};
+
 const MaintenanceScreen = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -47,7 +69,7 @@ const MaintenanceScreen = () => {
   const [selectedBillForAction, setSelectedBillForAction] = useState(null);
   const [reverseForm, setReverseForm] = useState({ reversal_reason: '', committee_approval: '' });
   const [extraChargeForm, setExtraChargeForm] = useState({ amount: '', description: '' });
-  const [paymentForm, setPaymentForm] = useState({ amount: '', payment_mode: 'bank', reference: '' });
+  const [paymentForm, setPaymentForm] = useState({ amount: '', payment_mode: 'bank', reference: '', collected_on: localToday() });
   const [regenerateForm, setRegenerateForm] = useState({
     corrected_occupants: '',
     override_maintenance: '',
@@ -375,7 +397,8 @@ const MaintenanceScreen = () => {
     setPaymentForm({
       amount: outstanding ? outstanding.toFixed(2) : '',
       payment_mode: 'bank',
-      reference: ''
+      reference: '',
+      collected_on: localToday()
     });
     setShowPaymentModal(true);
   };
@@ -391,26 +414,28 @@ const MaintenanceScreen = () => {
       return;
     }
 
+    const collectedOn = paymentForm.collected_on || localToday();
+    if (collectedOn > localToday()) {
+      setMessage({ type: 'error', text: 'Payment date cannot be in the future.' });
+      return;
+    }
+
     setLoading(true);
     setMessage({ type: '', text: '' });
     try {
-      const today = new Date().toISOString().split('T')[0];
       const response = await api.post('/housing/maintenance-collections', {
         bill_id: selectedBillForAction.id,
         amount,
         flat_number: selectedBillForAction.flat_number,
         resident_name: selectedBillForAction.member_name || selectedBillForAction.resident_name || null,
         payment_mode: paymentForm.payment_mode || 'bank',
-        collected_on: today,
+        collected_on: collectedOn,
         reference: paymentForm.reference || null
       });
-      setMessage({
-        type: 'success',
-        text: `Payment recorded. Bill status: ${response.data.bill_status || 'updated'}.`
-      });
+      setMessage({ type: 'success', text: describeCollection(response.data) });
       setShowPaymentModal(false);
       setSelectedBillForAction(null);
-      setPaymentForm({ amount: '', payment_mode: 'bank', reference: '' });
+      setPaymentForm({ amount: '', payment_mode: 'bank', reference: '', collected_on: localToday() });
       await loadBillsForPeriod();
     } catch (error) {
       setMessage({
@@ -1307,11 +1332,27 @@ const MaintenanceScreen = () => {
                 type="number"
                 step="0.01"
                 min="0.01"
-                max={billOutstandingAmount(selectedBillForAction)}
                 value={paymentForm.amount}
                 onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })}
                 style={{ width: '100%', padding: '8px', border: '1px solid #ddd', borderRadius: '4px' }}
               />
+            </div>
+            {parseFloat(paymentForm.amount) > billOutstandingAmount(selectedBillForAction) && (
+              <p style={{ color: '#8a6d00', background: '#fff8e1', padding: '8px', borderRadius: '4px', marginTop: '-5px' }}>
+                The extra {formatCurrency(parseFloat(paymentForm.amount) - billOutstandingAmount(selectedBillForAction))} will
+                clear this flat's other unpaid bills (oldest first); anything left is kept as an advance.
+              </p>
+            )}
+            <div className="settings-form-group" style={{ marginBottom: '15px' }}>
+              <label>Payment Date *</label>
+              <input
+                type="date"
+                max={localToday()}
+                value={paymentForm.collected_on}
+                onChange={(e) => setPaymentForm({ ...paymentForm, collected_on: e.target.value })}
+                style={{ width: '100%', padding: '8px', border: '1px solid #ddd', borderRadius: '4px' }}
+              />
+              <small style={{ color: '#666' }}>The date the money was received; the accounting entry uses this date.</small>
             </div>
             <div className="settings-form-group" style={{ marginBottom: '15px' }}>
               <label>Payment Mode</label>
@@ -1325,6 +1366,7 @@ const MaintenanceScreen = () => {
                 <option value="cash">Cash</option>
                 <option value="cheque">Cheque</option>
               </select>
+              <small style={{ color: '#666' }}>Cash is posted to Cash in Hand; all other modes to the bank account.</small>
             </div>
             <div className="settings-form-group" style={{ marginBottom: '20px' }}>
               <label>Reference / Receipt No.</label>
@@ -1341,7 +1383,7 @@ const MaintenanceScreen = () => {
                 onClick={() => {
                   setShowPaymentModal(false);
                   setSelectedBillForAction(null);
-                  setPaymentForm({ amount: '', payment_mode: 'bank', reference: '' });
+                  setPaymentForm({ amount: '', payment_mode: 'bank', reference: '', collected_on: localToday() });
                 }}
                 style={{
                   padding: '10px 20px',

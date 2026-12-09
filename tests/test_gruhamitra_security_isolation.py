@@ -335,9 +335,13 @@ class TestMaintenanceBillPaymentLinkage:
         assert update_payload["$set"]["payment_status"] == "paid"
 
     @pytest.mark.asyncio
-    async def test_bill_collection_rejects_overpayment_before_collection_or_journal(self):
+    async def test_bill_collection_excess_over_outstanding_becomes_member_advance(self):
+        """Paying more than the bill no longer fails: the bill is settled and the excess
+        (with no other open bills for the flat) is credited to Advance from Members."""
         session = AsyncMock(spec=AsyncSession)
         collections = AsyncMock()
+        collections.find_one = AsyncMock(return_value=None)
+        collections.insert_one = AsyncMock()
         bills = AsyncMock()
         bills.find_one = AsyncMock(
             return_value={
@@ -350,27 +354,37 @@ class TestMaintenanceBillPaymentLinkage:
                 "status": "posted",
             }
         )
+        bills.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
 
         def fake_get_collection(name):
             if name == "housing_maintenance_bills":
                 return bills
             return collections
 
-        with patch("app.modules.housing.service.get_collection", side_effect=fake_get_collection), \
-             patch("app.modules.housing.service.post_journal_entry") as mock_journal:
-            with pytest.raises(HTTPException) as exc_info:
-                await record_maintenance_collection(
-                    session,
-                    tenant_id="T123",
-                    app_key="gruhamitra",
-                    created_by="user1",
-                    payload=_create_bill_payment_payload(amount=Decimal("2500.00")),
-                )
+        async def no_open_bills(**_kwargs):
+            return []
 
-        assert exc_info.value.status_code == 400
-        assert "exceeds outstanding" in str(exc_info.value.detail)
-        assert not collections.insert_one.called
-        assert not mock_journal.called
+        async def fake_find_account(_session, *, codes, **_kwargs):
+            return (240, codes[0])
+
+        with patch("app.modules.housing.service.get_collection", side_effect=fake_get_collection),              patch("app.modules.housing.service._open_bills_for_flat", side_effect=no_open_bills),              patch("app.modules.housing.service._find_account_by_codes", side_effect=fake_find_account),              patch("app.modules.housing.service.post_journal_entry") as mock_journal:
+            mock_journal.return_value = (MagicMock(id=330), True)
+            result = await record_maintenance_collection(
+                session,
+                tenant_id="T123",
+                app_key="gruhamitra",
+                created_by="user1",
+                payload=_create_bill_payment_payload(amount=Decimal("2500.00")),
+            )
+
+        assert result["bill_status"] == "paid"
+        assert result["advance_amount"] == Decimal("500.00")
+        lines = mock_journal.call_args.kwargs["payload"].lines
+        assert [(line.account_id, line.debit, line.credit) for line in lines] == [
+            (100, Decimal("2500.00"), Decimal("0")),
+            (200, Decimal("0"), Decimal("2000.00")),
+            (240, Decimal("0"), Decimal("500.00")),
+        ]
 
     @pytest.mark.asyncio
     async def test_bill_collection_does_not_mark_paid_when_accounting_post_fails(self):

@@ -1,4 +1,4 @@
-﻿from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from pydantic import BaseModel, Field, field_validator
@@ -21,6 +21,23 @@ class MaintenanceCollectionCreateRequest(BaseModel):
     def normalize_amount(cls, value: Decimal) -> Decimal:
         return value.quantize(Decimal("0.01"))
 
+    @field_validator("collected_on")
+    @classmethod
+    def not_in_future(cls, value: date) -> date:
+        # One day of slack so an IST-morning entry is not rejected by a UTC server clock.
+        if value > date.today() + timedelta(days=1):
+            raise ValueError("Payment date cannot be in the future")
+        return value
+
+
+class MaintenanceCollectionAllocation(BaseModel):
+    bill_id: str
+    month: int | None = None
+    year: int | None = None
+    amount: Decimal
+    bill_status: str
+    outstanding_amount: Decimal
+
 
 class MaintenanceCollectionCreateResponse(BaseModel):
     collection_id: str
@@ -32,3 +49,6 @@ class MaintenanceCollectionCreateResponse(BaseModel):
     bill_status: str | None = None
     paid_amount: Decimal | None = None
     outstanding_amount: Decimal | None = None
+    debit_account_code: str | None = None
+    allocations: list["MaintenanceCollectionAllocation"] = Field(default_factory=list)
+    advance_amount: Decimal = Decimal("0.00")
