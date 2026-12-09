@@ -131,6 +131,49 @@ async def list_billing_transactions(*, limit: int = 500) -> list[dict[str, Any]]
     return [_compact_billing_transaction(doc) for doc in docs]
 
 
+TENANT_DIRECTORY_SCAN_LIMIT = 500
+
+
+async def list_platform_tenants(
+    *,
+    app_key: str | None = None,
+    status: str | None = None,
+    q: str | None = None,
+) -> dict[str, Any]:
+    """Full tenant directory for the platform owner, filterable by app, status and name.
+
+    Unlike the dashboard's ``recent_tenants`` (capped at 100), this returns every
+    matching tenant up to the tenant-store scan limit, newest first.
+    """
+    app_filter = str(app_key or "").strip().lower()
+    status_filter = str(status or "").strip().lower()
+    if status_filter and status_filter not in TENANT_STATUSES:
+        raise ValueError("Invalid tenant status")
+    query = str(q or "").strip().lower()
+
+    rows = await list_tenants(status=status_filter or None, limit=TENANT_DIRECTORY_SCAN_LIMIT)
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        tenant = _compact_tenant(row)
+        if app_filter and app_filter not in tenant["app_keys"]:
+            continue
+        if query:
+            haystack = f"{tenant.get('display_name') or ''} {tenant.get('tenant_id') or ''}".lower()
+            if query not in haystack:
+                continue
+        tenant["created_at"] = row.get("created_at")
+        items.append(tenant)
+
+    return {
+        "app_key": app_filter or None,
+        "status": status_filter or None,
+        "q": query or None,
+        "total": len(items),
+        "truncated": len(rows) >= TENANT_DIRECTORY_SCAN_LIMIT,
+        "items": items,
+    }
+
+
 async def get_platform_owner_dashboard(*, limit: int = 25) -> dict[str, Any]:
     safe_limit = max(1, min(int(limit or 25), 100))
     tenants = [_compact_tenant(row) for row in await list_tenants(limit=500)]

@@ -38,7 +38,14 @@ function renderBusinessWorkspace(...args) { return requireDeps().renderBusinessW
 function renderSelectedOrgWorkspace(...args) { return requireDeps().renderSelectedOrgWorkspace(...args); }
 function renderBusinessExecutiveDashboard(...args) { return requireDeps().renderBusinessExecutiveDashboard(...args); }
 
-export function renderRecentTenantsTable(rows) {
+function formatTenantDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+export function renderRecentTenantsTable(rows, { detailed = false } = {}) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return `<p class="muted">No tenants returned.</p>`;
   }
@@ -51,6 +58,7 @@ export function renderRecentTenantsTable(rows) {
             <th>Status</th>
             <th>Org Type</th>
             <th>Plan</th>
+            ${detailed ? "<th>Apps</th><th>Onboarded</th>" : ""}
             <th>Action</th>
           </tr>
         </thead>
@@ -65,6 +73,7 @@ export function renderRecentTenantsTable(rows) {
                 <td>${escapeHtml(row.status)}</td>
                 <td>${escapeHtml(row.organization_type)}</td>
                 <td>${escapeHtml(row.subscription_plan)}</td>
+                ${detailed ? `<td>${escapeHtml(appKeys.replace(/,/g, ", ") || "—")}</td><td>${escapeHtml(formatTenantDate(row.created_at))}</td>` : ""}
                 <td>
                   <button
                     class="secondary"
@@ -88,6 +97,69 @@ export function renderRecentTenantsTable(rows) {
         </tbody>
       </table>
     </div>
+  `;
+}
+
+// ── Tenant directory (Tenant Status page): full list from /platform-owner/tenants ──
+export const TENANT_DIRECTORY_APPS = [
+  ["", "All apps"],
+  ["gruhamitra", "GruhaMitra (housing societies)"],
+  ["mandirmitra", "MandirMitra"],
+  ["mitrabooks", "MitraBooks"],
+  ["legalmitra", "LegalMitra"],
+];
+
+const tenantDirectoryState = {
+  filters: { app_key: "", status: "", q: "" },
+  loading: false,
+  error: "",
+  result: null,
+};
+
+export function getTenantDirectoryState() {
+  return tenantDirectoryState;
+}
+
+export function setTenantDirectoryState(patch) {
+  Object.assign(tenantDirectoryState, patch || {});
+}
+
+export function renderTenantDirectoryResults(state = tenantDirectoryState) {
+  if (state.loading) return `<p class="muted">Loading tenants…</p>`;
+  if (state.error) return `<p class="pill warn">Could not load tenants: ${escapeHtml(state.error)}</p>`;
+  if (!state.result) return `<p class="muted">Choose filters and press Show.</p>`;
+  const items = Array.isArray(state.result.items) ? state.result.items : [];
+  const appLabel = (TENANT_DIRECTORY_APPS.find(([key]) => key === (state.result.app_key || "")) || [null, "All apps"])[1];
+  const note = state.result.truncated
+    ? `<p class="muted">Only the 500 most recently updated tenants were scanned; narrow the search to find older ones.</p>`
+    : "";
+  return `
+    <p><strong>${escapeHtml(items.length)}</strong> tenant(s) · ${escapeHtml(appLabel)}${state.result.status ? ` · ${escapeHtml(state.result.status)}` : ""}${state.result.q ? ` · matching “${escapeHtml(state.result.q)}”` : ""}</p>
+    ${note}
+    ${renderRecentTenantsTable(items, { detailed: true })}
+  `;
+}
+
+function renderTenantDirectoryFilters(filters) {
+  return `
+    <form id="platform-tenant-filter" class="inline-form" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:12px">
+      <label>App
+        <select name="app_key">
+          ${TENANT_DIRECTORY_APPS.map(([key, label]) => `<option value="${escapeHtml(key)}" ${key === filters.app_key ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+        </select>
+      </label>
+      <label>Status
+        <select name="status">
+          <option value="" ${!filters.status ? "selected" : ""}>Any</option>
+          <option value="active" ${filters.status === "active" ? "selected" : ""}>Active</option>
+          <option value="inactive" ${filters.status === "inactive" ? "selected" : ""}>Inactive</option>
+        </select>
+      </label>
+      <label>Name or ID
+        <input type="search" name="q" value="${escapeHtml(filters.q)}" placeholder="e.g. Green Park">
+      </label>
+      <button type="submit">Show</button>
+    </form>
   `;
 }
 
@@ -257,8 +329,9 @@ export function renderPlatformDashboard(payload) {
           ["Tracked Apps", appStatus.length, "product contexts"],
         ])}</div>
         <article>
-          <h4>Recent Tenants</h4>
-          ${renderRecentTenantsTable(recentTenants)}
+          <h4>Tenant Directory</h4>
+          ${renderTenantDirectoryFilters(tenantDirectoryState.filters)}
+          <div id="platform-tenant-directory-results">${renderTenantDirectoryResults()}</div>
         </article>
       </div>
     `;
@@ -313,7 +386,9 @@ export function renderPlatformDashboard(payload) {
             ${appStatus.map((row) => `
               <li>
                 <strong>${escapeHtml(row.app_key)}</strong>
-                <span>${escapeHtml(row.onboarding?.pending || 0)} pending, ${escapeHtml(row.tenant_count || 0)} tenant(s)</span>
+                <span>${escapeHtml(row.onboarding?.pending || 0)} pending, ${escapeHtml(row.tenant_count || 0)} tenant(s)
+                  <button type="button" class="secondary" data-tenant-directory-app="${escapeHtml(row.app_key)}" title="List every ${escapeHtml(row.app_key)} tenant">View list</button>
+                </span>
               </li>
             `).join("")}
           </ul>

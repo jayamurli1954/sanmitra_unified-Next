@@ -4,6 +4,12 @@
 // Pure move: logic unchanged. Shell deps injected via initPlatformOwnerOps(...).
 // ====================================================================
 
+import {
+  getTenantDirectoryState,
+  setTenantDirectoryState,
+  renderTenantDirectoryResults,
+} from "./dashboard-preview-shell.js";
+
 /** @type {Record<string, any> | null} */
 let deps = null;
 
@@ -49,6 +55,61 @@ export function initPlatformOwnerOps(injected) {
     });
   }
   bindComplimentaryPlanHandlers();
+  bindTenantDirectoryHandlers();
+}
+
+// ── Tenant directory (Tenant Status page) — delegated, the page is re-rendered often ──
+let tenantDirectoryHandlersBound = false;
+
+function paintTenantDirectory() {
+  const box = document.getElementById("platform-tenant-directory-results");
+  if (box) box.innerHTML = renderTenantDirectoryResults(getTenantDirectoryState());
+}
+
+export async function loadTenantDirectory(filters) {
+  const next = { ...getTenantDirectoryState().filters, ...(filters || {}) };
+  setTenantDirectoryState({ filters: next, loading: true, error: "" });
+  paintTenantDirectory();
+  const params = new URLSearchParams();
+  if (next.app_key) params.set("app_key", next.app_key);
+  if (next.status) params.set("status", next.status);
+  if (next.q) params.set("q", next.q);
+  const query = params.toString();
+  const result = await apiRequest(getAppKey(), `/api/v1/platform-owner/tenants${query ? `?${query}` : ""}`, { method: "GET" });
+  if (result.ok) {
+    setTenantDirectoryState({ loading: false, error: "", result: result.payload });
+  } else {
+    const detail = result.payload?.detail || result.error || "Request failed";
+    setTenantDirectoryState({ loading: false, error: typeof detail === "string" ? detail : JSON.stringify(detail), result: null });
+  }
+  paintTenantDirectory();
+}
+
+function bindTenantDirectoryHandlers() {
+  if (tenantDirectoryHandlersBound) return;
+  tenantDirectoryHandlersBound = true;
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.id !== "platform-tenant-filter") return;
+    event.preventDefault();
+    const data = new FormData(form);
+    loadTenantDirectory({
+      app_key: String(data.get("app_key") || ""),
+      status: String(data.get("status") || ""),
+      q: String(data.get("q") || "").trim(),
+    });
+  });
+
+  document.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-tenant-directory-app]") : null;
+    if (!button) return;
+    setTenantDirectoryState({
+      filters: { app_key: button.getAttribute("data-tenant-directory-app") || "", status: "", q: "" },
+      result: null,
+    });
+    setPlatformWorkspace("tenants");
+  });
 }
 
 // ── Complimentary plans (delegated: the panel is re-rendered on every refresh) ──
@@ -358,6 +419,8 @@ export async function setPlatformWorkspace(workspace) {
   setActivePlatformWorkspace(workspace || "dashboard");
   syncPlatformNavActiveState();
   dashboardPreview.innerHTML = renderPlatformDashboard(getLastPlatformOwnerDashboard() || emptyPlatformDashboardPayload());
+  const directoryLoad = workspace === "tenants" ? loadTenantDirectory() : null;
   await loadPlatformOwnerDashboard();
+  if (directoryLoad) await directoryLoad;
 }
 

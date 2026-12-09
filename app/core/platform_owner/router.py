@@ -12,7 +12,7 @@ from app.core.platform_owner.complimentary import (
     list_complimentary_plans,
     revoke_complimentary_plan,
 )
-from app.core.platform_owner.service import get_platform_owner_dashboard
+from app.core.platform_owner.service import get_platform_owner_dashboard, list_platform_tenants
 from app.core.reconciliation.ledger_sync import reconcile_ledger, save_report
 from app.db.postgres import get_async_session
 from app.core.tenants.service import set_addon_available, set_hr_addon_available
@@ -32,6 +32,21 @@ async def platform_owner_dashboard(
 ):
     _require_super_admin(current_user, detail="Only super admins can view platform owner dashboard")
     return await get_platform_owner_dashboard(limit=limit)
+
+
+@router.get("/tenants")
+async def platform_owner_tenants(
+    app_key: str | None = Query(default=None, max_length=32),
+    status: str | None = Query(default=None, max_length=16),
+    q: str | None = Query(default=None, max_length=120),
+    current_user: dict = Depends(get_current_user),
+):
+    """Every onboarded tenant, filterable by app (e.g. gruhamitra), status and name."""
+    _require_super_admin(current_user, detail="Only super admins can list platform tenants")
+    try:
+        return await list_platform_tenants(app_key=app_key, status=status, q=q)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/ledger-reconciliation")
