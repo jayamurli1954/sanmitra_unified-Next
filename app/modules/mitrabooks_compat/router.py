@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
-from app.core.modules.dependencies import require_enabled_module
+from app.core.modules.dependencies import require_any_enabled_module, require_enabled_module
 from app.core.permissions.rbac import Role, require_roles
 from app.core.tenants.context import resolve_app_key, resolve_tenant_id
 from app.db.mongo import get_collection
@@ -52,6 +52,12 @@ router = APIRouter(tags=["mitrabooks-compat"])
 
 _MITRABOOKS_WRITE_ROUTE_DEPS = [
     Depends(require_enabled_module("business")),
+    Depends(require_roles([Role.operator, Role.accountant, Role.tenant_admin, Role.super_admin])),
+]
+# Vouchers are shared: GruhaMitra's Accounting screen posts receipts, payments,
+# journals and transfers through these same routes.
+_VOUCHER_WRITE_ROUTE_DEPS = [
+    Depends(require_any_enabled_module("business", "housing")),
     Depends(require_roles([Role.operator, Role.accountant, Role.tenant_admin, Role.super_admin])),
 ]
 _MITRABOOKS_ADMIN_ROUTE_DEPS = [
@@ -611,11 +617,11 @@ def _txn_doc(payload: dict[str, Any], tenant_id: str, app_key: str, company_id: 
     }
 
 
-@router.post("/transactions", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
-@router.post("/transactions/payment", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
-@router.post("/transactions/receipt", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
-@router.post("/transactions/contra", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
-@router.post("/transactions/journal", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
+@router.post("/transactions", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
+@router.post("/transactions/payment", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
+@router.post("/transactions/receipt", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
+@router.post("/transactions/contra", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
+@router.post("/transactions/journal", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
 async def create_transaction(
     payload: dict[str, Any],
     request: Request,
@@ -868,7 +874,7 @@ async def get_transaction(txn_id: int, company_id: int = Query(default=1), curre
     return _json_safe(await get_collection("mb_transactions").find_one({"tenant_id": tenant_id, "app_key": app_key, "company_id": company_id, "id": txn_id}))
 
 
-@router.put("/transactions/{txn_id}", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
+@router.put("/transactions/{txn_id}", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
 async def update_transaction(txn_id: int, payload: dict[str, Any], company_id: int = Query(default=1), current_user: dict = Depends(get_current_user), x_tenant_id: str | None = Header(default=None, alias="X-Tenant-ID"), x_app_key: str | None = Header(default=None, alias="X-App-Key")):
     tenant_id, app_key = _ctx(current_user, x_tenant_id, x_app_key)
     patch = {k: v for k, v in payload.items() if k not in {"id", "tenant_id", "app_key", "company_id", "_id"}}
@@ -881,7 +887,7 @@ async def update_transaction(txn_id: int, payload: dict[str, Any], company_id: i
     return _json_safe(await col.find_one(filters))
 
 
-@router.delete("/transactions/{txn_id}", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
+@router.delete("/transactions/{txn_id}", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
 async def delete_transaction(txn_id: int, company_id: int = Query(default=1), current_user: dict = Depends(get_current_user), x_tenant_id: str | None = Header(default=None, alias="X-Tenant-ID"), x_app_key: str | None = Header(default=None, alias="X-App-Key")):
     tenant_id, app_key = _ctx(current_user, x_tenant_id, x_app_key)
     filters = {"tenant_id": tenant_id, "app_key": app_key, "company_id": company_id, "id": txn_id}
@@ -1037,7 +1043,7 @@ async def cancel_transaction(
     )
 
 
-@router.post("/transactions/{txn_id}/reverse", dependencies=_MITRABOOKS_WRITE_ROUTE_DEPS)
+@router.post("/transactions/{txn_id}/reverse", dependencies=_VOUCHER_WRITE_ROUTE_DEPS)
 async def reverse_transaction(
     txn_id: int,
     payload: dict[str, Any] | None = None,

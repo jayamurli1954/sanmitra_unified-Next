@@ -158,7 +158,7 @@ async def _run_billing_job(
             {"id": job_id},
             {"$set": {"status": "running", "started_at": datetime.now(timezone.utc).isoformat()}},
         )
-        session_factory = housing_router.get_session_factory()
+        session_factory = get_session_factory()
         async with session_factory() as session:
             result = await housing_router._build_maintenance_bills(
                 tenant_id=tenant_id,
@@ -168,6 +168,23 @@ async def _run_billing_job(
                 session=session,
                 replace_existing=True,
             )
+            posted_count: int | None = None
+            post_error: str | None = None
+            if payload.get("auto_post_to_accounting"):
+                try:
+                    posted = await _post_unposted_bills(
+                        session,
+                        tenant_id=tenant_id,
+                        app_key=app_key,
+                        month=housing_router._safe_int(payload.get("month")),
+                        year=housing_router._safe_int(payload.get("year")),
+                        current_user={"sub": created_by},
+                    )
+                    posted_count = int(posted.get("total_bills_generated") or 0)
+                except HTTPException as exc:
+                    post_error = str(exc.detail)
+                except Exception as exc:  # bills exist; the admin can retry with Post to Accounting
+                    post_error = str(exc)
         await jobs_col.update_one(
             {"id": job_id},
             {"$set": {
@@ -175,6 +192,8 @@ async def _run_billing_job(
                 "completed_at": datetime.now(timezone.utc).isoformat(),
                 "total_bills": result.get("total_bills_generated", 0),
                 "total_amount": result.get("total_amount", 0),
+                "posted_bills": posted_count,
+                "post_error": post_error,
             }},
         )
     except HTTPException as exc:
@@ -305,26 +324,16 @@ async def get_billing_job_status(
     return housing_router._sanitize_mongo_doc(job)
 
 
-@router.post("/maintenance/post-bills", dependencies=_HOUSING_ADMIN_ROUTE_DEPS)
-async def maintenance_post_bills(
-    payload: dict[str, Any],
-    session: AsyncSession = Depends(get_async_session),
-    current_user: dict = Depends(get_current_user),
-    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-ID"),
-    x_app_key: str | None = Header(default=None, alias="X-App-Key"),
-):
-    tenant_context = housing_router.resolve_gruha_tenant(
-        current_user=current_user,
-        x_tenant_id=x_tenant_id,
-        x_app_key=x_app_key,
-        operation="maintenance bill posting",
-    )
-    tenant_id = tenant_context.tenant_id
-    app_key = tenant_context.app_key
-    month = housing_router._safe_int(payload.get("month"))
-    year = housing_router._safe_int(payload.get("year"))
-    if month < 1 or month > 12 or year < 2000:
-        raise HTTPException(status_code=422, detail="Valid month and year are required")
+async def _post_unposted_bills(
+    session: AsyncSession,
+    *,
+    tenant_id: str,
+    app_key: str,
+    month: int,
+    year: int,
+    current_user: dict,
+) -> dict[str, Any]:
+    """Post every generated, unposted bill of the month: Dr 12001 / Cr income, one journal per bill."""
     bills_col, _ = housing_router._maintenance_collections()
     bills = await bills_col.find(
         {
@@ -386,6 +395,31 @@ async def maintenance_post_bills(
         "total_bills_generated": len(posted_entries),
         "posted_journal_entries": posted_entries,
     }
+
+
+@router.post("/maintenance/post-bills", dependencies=_HOUSING_ADMIN_ROUTE_DEPS)
+async def maintenance_post_bills(
+    payload: dict[str, Any],
+    session: AsyncSession = Depends(get_async_session),
+    current_user: dict = Depends(get_current_user),
+    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-ID"),
+    x_app_key: str | None = Header(default=None, alias="X-App-Key"),
+):
+    tenant_context = housing_router.resolve_gruha_tenant(
+        current_user=current_user,
+        x_tenant_id=x_tenant_id,
+        x_app_key=x_app_key,
+        operation="maintenance bill posting",
+    )
+    tenant_id = tenant_context.tenant_id
+    app_key = tenant_context.app_key
+    month = housing_router._safe_int(payload.get("month"))
+    year = housing_router._safe_int(payload.get("year"))
+    if month < 1 or month > 12 or year < 2000:
+        raise HTTPException(status_code=422, detail="Valid month and year are required")
+    return await _post_unposted_bills(
+        session, tenant_id=tenant_id, app_key=app_key, month=month, year=year, current_user=current_user
+    )
 
 
 @router.post("/maintenance/add-extra-charge", dependencies=_HOUSING_ADMIN_ROUTE_DEPS)

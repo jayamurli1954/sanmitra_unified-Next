@@ -83,3 +83,36 @@ async def test_full_import_is_balanced_and_rerun_adds_nothing(monkeypatch):
     assert debit == credit
     assert float(advance) == 1000.0
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_existing_partial_layout_is_completed_not_replaced(monkeypatch):
+    mongomock_motor = pytest.importorskip("mongomock_motor")
+    pytest.importorskip("aiosqlite")
+    import app.db.mongo as mongo
+
+    db = mongomock_motor.AsyncMongoMockClient()["demo_seed_partial"]
+    monkeypatch.setattr(mongo, "get_mongo_database", lambda: db)
+    old_ids = {}
+    for number in ("A-101", "A-102", "A-201", "A-202"):
+        old_ids[number] = f"old-{number}"
+        await db["housing_flats"].insert_one(
+            {"id": old_ids[number], "tenant_id": DEMO, "app_key": "gruhamitra", "flat_number": number, "status": "vacant"}
+        )
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with maker() as session:
+        result = await demo_seed.import_demo_society(
+            session, tenant_id=DEMO, app_key="gruhamitra", created_by="u1", today=TODAY
+        )
+    await engine.dispose()
+
+    flats = await db["housing_flats"].find({"tenant_id": DEMO}).to_list(50)
+    assert len(flats) == 12
+    # The flats that were already there are kept (same ids), not regenerated.
+    assert {f["flat_number"]: f["id"] for f in flats if f["id"].startswith("old-")} == old_ids
+    assert result["imported"]["bills"] == 11
+    assert "7 of 11 flats paid" in result["message"]

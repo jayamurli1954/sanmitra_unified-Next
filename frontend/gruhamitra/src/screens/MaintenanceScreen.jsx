@@ -227,10 +227,18 @@ const MaintenanceScreen = () => {
         if (job.status === 'completed') {
           const billsRes = await api.get(`/maintenance/bills?month=${month}&year=${year}`);
           setExistingBills(billsRes.data || []);
-          setMessage({
-            type: 'success',
-            text: `Generated ${job.total_bills} bills for ${month}/${year}. Total: ₹${(job.total_amount || 0).toLocaleString('en-IN')}`
-          });
+          const summary = `Generated ${job.total_bills} bills for ${month}/${year}. Total: ₹${(job.total_amount || 0).toLocaleString('en-IN')}`;
+          if (job.post_error) {
+            setMessage({
+              type: 'error',
+              text: `${summary}. Posting to accounting failed: ${job.post_error}. Fix the issue and click "Post to Accounting".`
+            });
+          } else {
+            setMessage({
+              type: 'success',
+              text: job.posted_bills != null ? `${summary}. ${job.posted_bills} bills posted to accounting.` : summary
+            });
+          }
           return;
         }
         if (job.status === 'failed') {

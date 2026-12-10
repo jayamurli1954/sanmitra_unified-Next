@@ -24,6 +24,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.models import Account, JournalEntry, JournalLine
+from app.db.postgres import get_session_factory
 from app.modules.housing_compat import router as housing_router
 from app.modules.housing_compat.visitor_pass import visitor_pass_token
 
@@ -1426,7 +1427,7 @@ async def _run_billing_job(
             {"id": job_id},
             {"$set": {"status": "running", "started_at": datetime.now(timezone.utc).isoformat()}},
         )
-        session_factory = housing_router.get_session_factory()
+        session_factory = get_session_factory()
         async with session_factory() as session:
             result = await housing_router._build_maintenance_bills(
                 tenant_id=tenant_id,

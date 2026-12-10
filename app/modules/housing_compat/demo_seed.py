@@ -205,8 +205,42 @@ async def import_demo_society(
         settings_payload["blocks_config"] = BLOCKS
     await save_society_settings(tenant_id=tenant_id, app_key=app_key, payload=SocietySettingsUpdate(**settings_payload))
 
-    # 3. Flat sizes and occupancy status.
+    # 3. Make sure the full 3 x 4 layout exists. A society that already has some flats
+    #    keeps them (they may carry bills); only the missing flat numbers are added, and
+    #    the stored block layout is updated without regenerating flats.
     flats_col = housing_router.get_collection("housing_flats")
+    have = {str(f.get("flat_number") or "").upper() for f in await list_flats(tenant_id=tenant_id, app_key=app_key)}
+    now = datetime.now(timezone.utc)
+    added_flats = 0
+    for floor in range(1, BLOCKS[0]["floors"] + 1):
+        for idx in range(1, BLOCKS[0]["flatsPerFloor"] + 1):
+            number = f"{BLOCKS[0]['name']}-{floor}{idx:02d}"
+            if number in have:
+                continue
+            await flats_col.insert_one(
+                {
+                    "id": str(uuid4()),
+                    "tenant_id": tenant_id,
+                    "app_key": app_key,
+                    "flat_number": number,
+                    "block": BLOCKS[0]["name"],
+                    "floor": floor,
+                    "status": "vacant",
+                    "area_sqft": None,
+                    "bedrooms": None,
+                    "parking_slots": None,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
+            added_flats += 1
+    if added_flats and existing_flats:
+        await housing_router.get_collection("housing_society_settings").update_one(
+            {"tenant_id": tenant_id, "app_key": app_key},
+            {"$set": {"blocks_config": [{**BLOCKS[0], "flatsByFloor": None}], "updated_at": now}},
+        )
+
+    # 4. Flat sizes and occupancy status.
     flats = await list_flats(tenant_id=tenant_id, app_key=app_key)
     occupied = {flat for flat, *_rest in RESIDENTS}
     for flat in flats:
@@ -302,20 +336,30 @@ async def import_demo_society(
 
     # 7. Last month's bills, generated and posted like "Generate Bills" + auto-post.
     bills_col, _ = housing_router._maintenance_collections()
-    has_prev_bills = await bills_col.count_documents(
-        {"tenant_id": tenant_id, "app_key": app_key, "month": prev_month, "year": prev_year, "status": {"$ne": "reversed"}}
-    )
-    if not has_prev_bills:
+    prev_period = {"tenant_id": tenant_id, "app_key": app_key, "month": prev_month, "year": prev_year}
+    already_billed = {
+        str(row.get("flat_number") or "").upper()
+        for row in await bills_col.find({**prev_period, "status": {"$ne": "reversed"}}).to_list(length=5000)
+    }
+    if not already_billed.issuperset(occupied):
+        # Generate for every occupied flat (so shared charges split the same way), then keep
+        # only the flats that were not billed yet. Never touches existing bills.
         result = await housing_router._build_maintenance_bills(
             tenant_id=tenant_id,
             app_key=app_key,
             payload={"month": prev_month, "year": prev_year, "auto_post_to_accounting": True},
             current_user={"sub": created_by},
             session=session,
-            replace_existing=True,
+            replace_existing=not already_billed,
         )
-        now_iso = datetime.now(timezone.utc).isoformat()
+        new_bills = []
         for bill in result.get("bills") or []:
+            if str(bill.get("flat_number") or "").upper() in already_billed:
+                await bills_col.delete_one({**prev_period, "id": bill.get("id"), "is_posted": False})
+            else:
+                new_bills.append(bill)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for bill in new_bills:
             journal_id = await housing_router._post_maintenance_bill_to_accounting(
                 session, tenant_id=tenant_id, app_key=app_key, bill=bill, current_user={"sub": created_by}
             )
@@ -332,7 +376,7 @@ async def import_demo_society(
                     }
                 },
             )
-        imported["bills"] = int(result.get("total_bills_generated") or 0)
+        imported["bills"] = len(new_bills)
 
     # 8. Payments against last month's bills (7 of 11 flats; one pays extra).
     paid_on = _day_in_month(today.year, today.month, 3, today)
@@ -396,6 +440,8 @@ async def import_demo_society(
         added_complaints += 1
     imported["complaints"] = added_complaints
 
+    paid_flats = await bills_col.count_documents({**prev_period, "status": "paid"})
+    billed_flats = await bills_col.count_documents({**prev_period, "status": {"$ne": "reversed"}})
     return {
         "status": "ok",
         "tenant_id": tenant_id,
@@ -403,7 +449,7 @@ async def import_demo_society(
         "billed_period": {"month": prev_month, "year": prev_year},
         "vacant_flat": VACANT_FLAT,
         "message": (
-            f"Demo data ready. {calendar.month_name[prev_month]} {prev_year} bills are posted with "
-            f"{len(PAYMENTS)} flats paid; {calendar.month_name[today.month]} {today.year} is left for you to bill."
+            f"Demo data ready. {calendar.month_name[prev_month]} {prev_year} bills are posted, "
+            f"{paid_flats} of {billed_flats} flats paid; {calendar.month_name[today.month]} {today.year} is left for you to bill."
         ),
     }
