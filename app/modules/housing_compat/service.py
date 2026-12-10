@@ -546,6 +546,7 @@ async def update_flat(*, tenant_id: str, app_key: str, flat_id: str, payload: Fl
 
 
 async def create_public_join_request(*, society_id: str, payload: PublicJoinRequestCreate) -> dict:
+    await get_public_society_tenant(society_id)
     joins = get_collection(JOIN_REQUESTS)
     app_key = _housing_app_key()
     email = str(payload.email).strip().lower()
@@ -580,8 +581,30 @@ def _slug_to_display_name(value: str) -> str:
     return " ".join(part.capitalize() for part in value.replace("_", "-").split("-") if part)
 
 
+def _is_gruha_society(tenant: dict | None) -> bool:
+    """True only for GruhaMitra housing societies.
+
+    The public society search, lookup and join flow must never expose or accept
+    other customers' organisations (temples, law/CA firms, businesses).
+    """
+    if not tenant:
+        return False
+    app_keys = [str(key or "").strip().lower() for key in tenant.get("app_keys") or []]
+    organization_type = str(tenant.get("organization_type") or "").strip().upper()
+    return "gruhamitra" in app_keys or organization_type == "HOUSING"
+
+
+async def get_public_society_tenant(society_id: str) -> dict:
+    """Active GruhaMitra society by id, else 404 (same answer for 'missing' and 'not a society')."""
+    tenant = await get_tenant(society_id)
+    status = str((tenant or {}).get("status") or "active").strip().lower()
+    if not _is_gruha_society(tenant) or status != "active":
+        raise HTTPException(status_code=404, detail="Society not found")
+    return tenant
+
+
 async def search_societies(*, q: str | None = None, city: str | None = None, pin_code: str | None = None) -> list[dict]:
-    tenants = await list_tenants(status="active", limit=500)
+    tenants = [tenant for tenant in await list_tenants(status="active", limit=500) if _is_gruha_society(tenant)]
     qn = (q or "").strip().lower()
     city_n = (city or "").strip().lower()
     pin_n = (pin_code or "").strip().lower()
@@ -613,9 +636,7 @@ async def search_societies(*, q: str | None = None, city: str | None = None, pin
 
 
 async def get_society(*, society_id: str) -> dict:
-    tenant = await get_tenant(society_id)
-    if not tenant:
-        raise HTTPException(status_code=404, detail="Society not found")
+    tenant = await get_public_society_tenant(society_id)
     display_name = str(tenant.get("display_name") or _slug_to_display_name(society_id)).strip()
     return {
         "id": society_id,

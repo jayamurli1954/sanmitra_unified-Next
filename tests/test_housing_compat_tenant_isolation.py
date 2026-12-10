@@ -536,6 +536,11 @@ async def test_public_membership_paths_are_limited_to_gruhamitra_app_key(monkeyp
     )
     monkeypatch.setattr(housing_service, "get_collection", lambda name: joins)
 
+    async def fake_get_tenant(tenant_id):
+        return {"tenant_id": tenant_id, "status": "active", "app_keys": ["gruhamitra"], "organization_type": "HOUSING"}
+
+    monkeypatch.setattr(housing_service, "get_tenant", fake_get_tenant)
+
     created = await housing_service.create_public_join_request(
         society_id="society-1",
         payload=PublicJoinRequestCreate(

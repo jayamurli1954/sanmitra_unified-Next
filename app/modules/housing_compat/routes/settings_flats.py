@@ -85,6 +85,7 @@ from app.modules.housing_compat.service import (
     create_flat,
     create_financial_year,
     generate_ndc,
+    get_public_society_tenant,
     get_society,
     get_society_settings,
     get_flat,
@@ -289,6 +290,7 @@ async def society_get(society_id: str):
 
 @router.get("/v2/societies/{society_id}/units")
 async def society_units_list(society_id: str):
+    await get_public_society_tenant(society_id)
     return await list_society_units(society_id=society_id, app_key="gruhamitra")
 
 
