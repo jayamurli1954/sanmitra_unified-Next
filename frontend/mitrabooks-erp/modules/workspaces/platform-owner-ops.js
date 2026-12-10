@@ -56,6 +56,109 @@ export function initPlatformOwnerOps(injected) {
   }
   bindComplimentaryPlanHandlers();
   bindTenantDirectoryHandlers();
+  bindOnboardingReviewHandlers();
+}
+
+// ── Onboarding queue: payment / document review + visible results ──
+let onboardingReviewHandlersBound = false;
+
+function apiErrorText(result) {
+  const detail = result?.payload?.detail || result?.error || "Request failed";
+  return typeof detail === "string" ? detail : JSON.stringify(detail);
+}
+
+function showOnboardingResult(html, tone = "ok") {
+  dashboardPreview.querySelector("#platform-onboarding-result")?.remove();
+  dashboardPreview.insertAdjacentHTML(
+    "afterbegin",
+    `<div id="platform-onboarding-result" class="module-state ${tone === "ok" ? "ok" : "warn"}" style="white-space:normal">${html}</div>`
+  );
+}
+
+export async function markOnboardingPayment(requestId, paymentStatus) {
+  if (!requestId) return;
+  let body;
+  if (paymentStatus === "not_required") {
+    const reason = String(window.prompt(`Waive payment for ${requestId}? Enter a reason (e.g. complimentary / pilot):`) || "").trim();
+    if (reason.length < 3) return;
+    body = { payment_status: "not_required", notes: reason };
+  } else {
+    const reference = window.prompt(`Payment received for ${requestId}.\nTransaction / UTR / receipt reference (optional):`);
+    if (reference === null) return;
+    const amountText = String(window.prompt("Amount received in INR (optional):") ?? "").trim();
+    const amount = amountText ? Number(amountText) : null;
+    if (amountText && !(amount >= 0)) {
+      showOnboardingResult(`<strong>Amount must be a number.</strong>`, "warn");
+      return;
+    }
+    body = {
+      payment_status: "received",
+      razorpay_payment_id: String(reference || "").trim() || null,
+      amount,
+      notes: "Recorded by platform owner",
+    };
+  }
+  const result = await apiRequest(getAppKey(), `/api/v1/onboarding-requests/${encodeURIComponent(requestId)}/payment`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  renderJson(apiOutput, { onboarding_payment: result });
+  await loadPlatformOwnerDashboard();
+  showOnboardingResult(
+    result.ok
+      ? `Payment for <strong>${escapeHtml(requestId)}</strong> marked <strong>${escapeHtml(paymentStatus === "not_required" ? "waived" : "received")}</strong>.`
+      : `<strong>Could not update payment:</strong> ${escapeHtml(apiErrorText(result))}`,
+    result.ok ? "ok" : "warn"
+  );
+}
+
+export async function markOnboardingDocumentsVerified(requestId) {
+  if (!requestId) return;
+  const notes = window.prompt(
+    `Confirm you have checked ${requestId}'s documents (registration certificate, authority letter, ID).\nVerification notes:`
+  );
+  if (notes === null) return;
+  // The PATCH replaces the stored document list, so resend what the request already holds.
+  const current = await apiRequest(getAppKey(), `/api/v1/onboarding-requests/${encodeURIComponent(requestId)}`, { method: "GET" });
+  if (!current.ok) {
+    showOnboardingResult(`<strong>Could not load the request:</strong> ${escapeHtml(apiErrorText(current))}`, "warn");
+    return;
+  }
+  const documents = Array.isArray(current.payload?.verification_documents) ? current.payload.verification_documents : [];
+  const result = await apiRequest(getAppKey(), `/api/v1/onboarding-requests/${encodeURIComponent(requestId)}/verification`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      document_verification_status: "verified",
+      verification_notes: String(notes || "").trim() || null,
+      verification_documents: documents,
+    }),
+  });
+  renderJson(apiOutput, { onboarding_verification: result });
+  await loadPlatformOwnerDashboard();
+  showOnboardingResult(
+    result.ok
+      ? `Documents for <strong>${escapeHtml(requestId)}</strong> marked <strong>verified</strong>.`
+      : `<strong>Could not update verification:</strong> ${escapeHtml(apiErrorText(result))}`,
+    result.ok ? "ok" : "warn"
+  );
+}
+
+function bindOnboardingReviewHandlers() {
+  if (onboardingReviewHandlersBound) return;
+  onboardingReviewHandlersBound = true;
+  document.addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest("[data-onboarding-action]") : null;
+    if (!button || button.disabled) return;
+    const requestId = button.getAttribute("data-request-id") || "";
+    const action = button.getAttribute("data-onboarding-action");
+    if (action === "payment-received") {
+      markOnboardingPayment(requestId, "received");
+    } else if (action === "payment-waived") {
+      markOnboardingPayment(requestId, "not_required");
+    } else if (action === "documents-verified") {
+      markOnboardingDocumentsVerified(requestId);
+    }
+  });
 }
 
 // ── Tenant directory (Tenant Status page) — delegated, the page is re-rendered often ──
@@ -253,7 +356,9 @@ export async function approveOnboardingRequest(requestId) {
   if (!requestId) {
     return;
   }
-  const confirmed = window.confirm(`Approve onboarding request ${requestId}?`);
+  const confirmed = window.confirm(
+    `Approve onboarding request ${requestId}?\n\nThis creates the organisation and its admin login, and emails a temporary password to the admin.`
+  );
   if (!confirmed) {
     return;
   }
@@ -264,6 +369,19 @@ export async function approveOnboardingRequest(requestId) {
   });
   renderJson(apiOutput, { approve_onboarding_request: result });
   await loadPlatformOwnerDashboard();
+  if (!result.ok) {
+    showOnboardingResult(`<strong>Approval failed:</strong> ${escapeHtml(apiErrorText(result))}`, "warn");
+    return;
+  }
+  const data = result.payload || {};
+  const lines = [
+    `<strong>Approved.</strong> Organisation <code>${escapeHtml(data.tenant_id || "")}</code> created.`,
+    `Login ID: <code>${escapeHtml(data.admin_email || "")}</code> · Temporary password: <code>${escapeHtml(data.temporary_password || "")}</code> (shown once; they must change it at first login).`,
+    data.email_sent
+      ? "Login details were emailed to the admin."
+      : `Email <strong>not</strong> sent${data.email_error ? ` (${escapeHtml(data.email_error)})` : ""} — share the details yourself.`,
+  ];
+  showOnboardingResult(lines.join("<br>"), "ok");
 }
 
 export async function rejectOnboardingRequest(requestId) {

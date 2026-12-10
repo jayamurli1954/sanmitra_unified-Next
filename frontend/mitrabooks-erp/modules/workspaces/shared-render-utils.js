@@ -137,11 +137,19 @@ export function renderPlatformTable(rows, columns, emptyText) {
   `;
 }
 
+const ONBOARDING_PAYMENT_OK = new Set(["received", "verified", "not_required"]);
+
+function onboardingStatusPill(value, ok) {
+  const label = String(value || "pending").replace(/_/g, " ");
+  return `<span class="pill ${ok ? "ok" : "warn"}">${escapeHtml(label)}</span>`;
+}
+
 export function renderPendingApprovalsTable(rows) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return `<p class="muted">No pending onboarding approvals.</p>`;
   }
   return `
+    <p class="muted">Approve needs payment <strong>received</strong> or <strong>waived</strong>, and documents <strong>verified</strong>.</p>
     <div class="table-preview compact-table">
       <table>
         <thead>
@@ -150,22 +158,46 @@ export function renderPendingApprovalsTable(rows) {
             <th>App</th>
             <th>Organization</th>
             <th>Admin Email</th>
+            <th>Payment</th>
+            <th>Documents</th>
             <th>Action</th>
           </tr>
         </thead>
         <tbody>
           ${rows.map((row) => {
             const requestId = row.request_id || row.id || "";
+            const id = escapeHtml(requestId);
+            const paymentStatus = String(row.payment_status || "pending").toLowerCase();
+            const documentStatus = String(row.document_verification_status || "pending").toLowerCase();
+            const paymentOk = ONBOARDING_PAYMENT_OK.has(paymentStatus);
+            const documentsOk = documentStatus === "verified";
+            const ready = paymentOk && documentsOk;
+            const missing = [!paymentOk && "payment", !documentsOk && "document verification"].filter(Boolean).join(" and ");
             return `
               <tr>
-                <td>${escapeHtml(requestId)}</td>
+                <td>${id}</td>
                 <td>${escapeHtml(row.app_key)}</td>
                 <td>${escapeHtml(row.organization_name || row.tenant_name)}</td>
                 <td>${escapeHtml(row.admin_email)}</td>
                 <td>
+                  ${onboardingStatusPill(paymentStatus, paymentOk)}
+                  ${paymentOk ? "" : `
+                    <div class="action-row">
+                      <button class="secondary" type="button" data-onboarding-action="payment-received" data-request-id="${id}">Mark received</button>
+                      <button class="secondary" type="button" data-onboarding-action="payment-waived" data-request-id="${id}">Waive</button>
+                    </div>`}
+                </td>
+                <td>
+                  ${onboardingStatusPill(documentStatus, documentsOk)}
+                  ${documentsOk ? "" : `
+                    <div class="action-row">
+                      <button class="secondary" type="button" data-onboarding-action="documents-verified" data-request-id="${id}">Mark verified</button>
+                    </div>`}
+                </td>
+                <td>
                   <div class="action-row">
-                    <button type="button" data-platform-action="approve" data-request-id="${escapeHtml(requestId)}">Approve</button>
-                    <button class="secondary" type="button" data-platform-action="reject" data-request-id="${escapeHtml(requestId)}">Reject</button>
+                    <button type="button" data-platform-action="approve" data-request-id="${id}" ${ready ? "" : `disabled title="Needs ${escapeHtml(missing)} first"`}>Approve</button>
+                    <button class="secondary" type="button" data-platform-action="reject" data-request-id="${id}">Reject</button>
                   </div>
                 </td>
               </tr>
