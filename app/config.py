@@ -341,6 +341,14 @@ class Settings:
     SUPER_ADMIN_FULL_NAME = os.getenv("SUPER_ADMIN_FULL_NAME", "SanMitra Super Admin")
     SUPER_ADMIN_TENANT_ID = os.getenv("SUPER_ADMIN_TENANT_ID", "seed-tenant-1")
 
+    # GruhaMitra "Import Demo Data" (Settings > Data & Security) only runs for
+    # these tenant ids, so it can never add sample entries to a real society's books.
+    GRUHAMITRA_DEMO_TENANT_IDS = tuple(
+        item.strip()
+        for item in os.getenv("GRUHAMITRA_DEMO_TENANT_IDS", "gruhamitra-demo-society").split(",")
+        if item.strip()
+    )
+
     # Demo Mandir bootstrap (non-production convenience seed)
     DEMO_MANDIR_BOOTSTRAP = os.getenv(
         "DEMO_MANDIR_BOOTSTRAP",

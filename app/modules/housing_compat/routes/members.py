@@ -222,8 +222,21 @@ async def onboarding_import_template(kind: str):
 
 
 @router.post("/onboarding-imports/demo/import", dependencies=_HOUSING_ADMIN_ROUTE_DEPS)
-async def onboarding_import_demo(current_user: dict = Depends(get_current_user)):
-    return {"status": "ok", "message": "Demo import hook acknowledged", "tenant_id": current_user.get("tenant_id")}
+async def onboarding_import_demo(
+    session: AsyncSession = Depends(get_async_session),
+    current_user: dict = Depends(get_current_user),
+    x_tenant_id: str | None = Header(default=None, alias="X-Tenant-ID"),
+):
+    from app.modules.housing_compat.demo_seed import import_demo_society
+
+    tenant_id = housing_router.resolve_tenant_id(current_user, x_tenant_id)
+    app_key = str(current_user.get("app_key") or "gruhamitra")
+    return await import_demo_society(
+        session,
+        tenant_id=tenant_id,
+        app_key=app_key,
+        created_by=str(current_user.get("sub") or "system"),
+    )
 
 
 @router.post("/onboarding-imports/import/flats", dependencies=_HOUSING_ADMIN_ROUTE_DEPS)

@@ -94,21 +94,18 @@ const DataSecurityTab = () => {
 
   const handleImportDemoData = async () => {
     const confirmed = window.confirm(
-      'Import demo data into this society? Existing onboarding/accounting demo tables will be replaced.'
+      'Load sample data (12 flats, 11 residents, expenses, last month\'s bills and payments)? ' +
+        'This only works in the demo society. Nothing is deleted, and running it again adds nothing twice.'
     );
     if (!confirmed) return;
 
     setDemoImporting(true);
     setMessage({ type: 'info', text: 'Importing demo data...' });
     try {
-      const result = await onboardingImportService.importDemoData({
-        source_society_id: 1,
-        replace_target: true,
-        update_society_profile: false,
-      });
+      const result = await onboardingImportService.importDemoData();
       setMessage({
         type: 'success',
-        text: `Demo import completed. Flats=${result.imported?.flats || 0}, Members=${result.imported?.members || 0}.`,
+        text: result.message || `Demo import completed. Flats=${result.imported?.flats || 0}.`,
       });
     } catch (error) {
       setMessage({ type: 'error', text: `Demo import failed: ${error.response?.data?.detail || error.message}` });
