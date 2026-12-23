@@ -47,6 +47,21 @@ def test_month_festivals_not_repeated_in_adhika_masa():
     assert "Ganga Dussehra" in _names(date(2026, 6, 24))
 
 
+def test_dattatreya_jayanti_uses_pradosha_purnima():
+    # Purnima starts after sunrise on 23 Dec and lasts until the next morning.
+    service = PanchangService()
+    for hour in (7, 12, 19, 23):
+        data = service.calculate_panchang(datetime(2026, 12, 23, hour), *BLR, "Bengaluru")
+        festival = next(item for item in data["festivals"] if item["name"] == "Dattatreya Jayanti")
+        assert festival["kala"] == "pradosha"
+        assert any(
+            row["english"] == "Dattatreya Jayanti" and row["kannada"] == "ದತ್ತಾತ್ರೇಯ ಜಯಂತಿ"
+            for row in data["south_india_special"]
+        )
+    assert "Dattatreya Jayanti" not in _names(date(2026, 12, 22))
+    assert "Dattatreya Jayanti" not in _names(date(2026, 12, 24))
+
+
 def test_tithi_end_time_is_stable_through_the_tithi():
     """End time used to drift (~12h after the query) early in a long tithi."""
     service = PanchangService()
