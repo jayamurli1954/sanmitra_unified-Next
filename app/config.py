@@ -78,6 +78,9 @@ class Settings:
         "https://mitrabooks.sanmitratech.in",
         "https://www.mitrabooks.sanmitratech.in",
         "https://staging.mitrabooks.sanmitratech.in",
+        "https://mitracfo.sanmitratech.in",
+        "https://www.mitracfo.sanmitratech.in",
+        "https://staging.mitracfo.sanmitratech.in",
         "https://mandirmitra.sanmitratech.in",
         "https://www.mandirmitra.sanmitratech.in",
         "https://gruhamitra.sanmitratech.in",
@@ -163,7 +166,7 @@ class Settings:
         key.strip().lower()
         for key in os.getenv(
             "ALLOWED_APP_KEYS",
-            "mandirmitra,gruhamitra,mitrabooks,legalmitra,officemitra",
+            "mandirmitra,gruhamitra,mitrabooks,legalmitra,officemitra,mitracfo",
         ).split(",")
         if key.strip()
     ]

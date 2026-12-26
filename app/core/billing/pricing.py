@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from typing import Iterable
 
 
 @dataclass(frozen=True)
@@ -343,12 +344,123 @@ MITRABOOKS_CA_PRACTICE_PRICING = ProductPricing(
     ),
 )
 
+MITRACFO_PLAN_KEYS = ("free", "starter", "growth", "ca_practice")
+
+MITRACFO_PRICING = ProductPricing(
+    app_key="mitracfo",
+    product_name="MitraCFO",
+    currency="INR",
+    one_time_fee_paise=0,
+    one_time_fee_label="No one-time setup fee for self-service MitraCFO plans",
+    plans=(
+        ProductPlan(
+            key="free",
+            name="Trial",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 0 / month", price_paise=0),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 0 / year", price_paise=0),
+            ),
+            fair_use={"entities": 1, "snapshots": 1},
+            features=(
+                "Sample company or 1 snapshot preview",
+                "Read-only CFO readiness & Business Brief",
+            ),
+        ),
+        ProductPlan(
+            key="starter",
+            name="Starter",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 499 / month", price_paise=49900),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 4,999 / year", price_paise=499900),
+            ),
+            fair_use={"entities": 1, "users": 3},
+            features=(
+                "1 company / entity",
+                "Unlimited .xlsx uploads or SanMitra ERP live-read sync",
+                "Full CFO-01..CFO-18 suite, What-If simulator, Business Brief & Board Pack",
+            ),
+        ),
+        ProductPlan(
+            key="growth",
+            name="Growth",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 999 / month", price_paise=99900),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 9,999 / year", price_paise=999900),
+            ),
+            fair_use={"entities": 5, "users": 10},
+            features=(
+                "Up to 5 companies / entities",
+                "Multi-user RBAC (Owner, Analyst, Viewer)",
+                "Compliance & Management Action tracking",
+            ),
+        ),
+        ProductPlan(
+            key="ca_practice",
+            name="CA Practice",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 2,499 / month", price_paise=249900),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 24,999 / year", price_paise=2499900),
+            ),
+            fair_use={"entities": 20, "users": 15},
+            features=(
+                "Up to 20 client companies",
+                "CA team seats & client advisory Board Packs",
+            ),
+        ),
+    ),
+)
+
+MITRACFO_SUBSIDIZED_PRICING = ProductPricing(
+    app_key="mitracfo",
+    product_name="MitraCFO (Subscriber Add-On)",
+    currency="INR",
+    one_time_fee_paise=0,
+    one_time_fee_label="Subsidized add-on for active MitraBooks, GruhaMitra, MandirMitra, or LegalMitra subscribers",
+    plans=(
+        ProductPlan(
+            key="starter",
+            name="Starter (50% Subscriber Subsidy)",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 249 / month", price_paise=24900),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 2,499 / year", price_paise=249900),
+            ),
+            fair_use={"entities": 1, "users": 3},
+            features=MITRACFO_PRICING.plans[1].features,
+        ),
+        ProductPlan(
+            key="growth",
+            name="Growth (50% Subscriber Subsidy)",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 499 / month", price_paise=49900),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 4,999 / year", price_paise=499900),
+            ),
+            fair_use={"entities": 5, "users": 10},
+            features=MITRACFO_PRICING.plans[2].features,
+        ),
+        ProductPlan(
+            key="ca_practice",
+            name="CA Practice (40% Subscriber Subsidy)",
+            cycles=(
+                BillingCyclePrice(cycle="monthly", display_price="Rs. 1,499 / month", price_paise=149900),
+                BillingCyclePrice(cycle="yearly", display_price="Rs. 14,999 / year", price_paise=1499900),
+            ),
+            fair_use={"entities": 20, "users": 15},
+            features=MITRACFO_PRICING.plans[3].features,
+        ),
+    ),
+)
+
+SUBSIDY_ELIGIBLE_APP_KEYS = frozenset(
+    {"mitrabooks", "mitrabooks-ca-practice", "gruhamitra", "mandirmitra", "legalmitra"}
+)
+
 PRODUCT_PRICING = {
     LEGALMITRA_PRICING.app_key: LEGALMITRA_PRICING,
     GRUHAMITRA_PRICING.app_key: GRUHAMITRA_PRICING,
     MANDIRMITRA_PRICING.app_key: MANDIRMITRA_PRICING,
     MITRABOOKS_PRICING.app_key: MITRABOOKS_PRICING,
     MITRABOOKS_CA_PRACTICE_PRICING.app_key: MITRABOOKS_CA_PRACTICE_PRICING,
+    MITRACFO_PRICING.app_key: MITRACFO_PRICING,
 }
 
 
@@ -358,3 +470,12 @@ def get_product_pricing(app_key: str) -> dict:
     if pricing is None:
         raise KeyError("Unknown pricing product")
     return asdict(pricing)
+
+
+def get_mitracfo_pricing_for_tenant(active_paid_app_keys: Iterable[str] | None = None) -> dict:
+    """Return subsidized MitraCFO pricing when tenant holds an active paid SanMitra product."""
+    normalized = {str(k or "").strip().lower() for k in (active_paid_app_keys or []) if str(k or "").strip()}
+    is_subsidized = bool(normalized & SUBSIDY_ELIGIBLE_APP_KEYS)
+    catalog = asdict(MITRACFO_SUBSIDIZED_PRICING if is_subsidized else MITRACFO_PRICING)
+    catalog["subsidy_applied"] = is_subsidized
+    return catalog

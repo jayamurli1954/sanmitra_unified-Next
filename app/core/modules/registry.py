@@ -24,6 +24,7 @@ APP_KEY_TO_ORG_TYPE: dict[str, str] = {
     "mitrabooks": "BUSINESS",
     "legalmitra": "LEGAL",
     "officemitra": "BUSINESS",
+    "mitracfo": "BUSINESS",
 }
 
 DEFAULT_MODULES_BY_ORG_TYPE: dict[str, tuple[str, ...]] = {
@@ -49,6 +50,7 @@ MODULE_API_PREFIXES: dict[str, str] = {
     "compliance": "/api/v1/legal",
     "legal_ai": "/api/v1/legal/ai",
     "office_ai": "/api/v1/officemitra",
+    "mitra_cfo": "/api/v1/cfo",
 }
 
 MODULE_FRONTEND_PATHS: dict[str, str] = {
@@ -66,6 +68,7 @@ MODULE_FRONTEND_PATHS: dict[str, str] = {
     "compliance": "/legal/compliance",
     "legal_ai": "/legal/assistant",
     "office_ai": "/business/office-ai",
+    "mitra_cfo": "/cfo",
 }
 
 MODULE_NAV_GROUPS: dict[str, str] = {
@@ -83,6 +86,7 @@ MODULE_NAV_GROUPS: dict[str, str] = {
     "compliance": "Compliance",
     "legal_ai": "AI Assistant",
     "office_ai": "AI Assistant",
+    "mitra_cfo": "Finance",
 }
 
 NAV_GROUP_ORDER: tuple[str, ...] = (
@@ -227,6 +231,15 @@ MODULE_REGISTRY: dict[str, ModuleDefinition] = {
             "documents",
             "agents",
         ),
+    ),
+    "mitra_cfo": ModuleDefinition(
+        module_key="mitra_cfo",
+        display_name="MitraCFO Virtual CFO",
+        allowed_organization_types=frozenset({"BUSINESS", "PROFESSIONAL", "HOUSING", "TEMPLE"}),
+        allowed_app_keys=frozenset({"mitracfo", "mitrabooks", "gruhamitra", "mandirmitra"}),
+        minimum_plan="starter",
+        default_enabled=False,
+        features=("diagnostics", "brief", "board_pack", "simulate", "analytics"),
     ),
 }
 
