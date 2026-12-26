@@ -11,8 +11,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +27,7 @@ from app.modules.mitra_cfo.ingestion.isolated_parser import parse_workbook_isola
 from app.modules.mitra_cfo.ingestion.schemas import build_snapshot_v1
 from app.modules.mitra_cfo.ingestion.workbook_security import (
     WorkbookSecurityError,
-    validate_workbook_bytes,
+    validate_xlsx_bytes,
 )
 
 router = APIRouter(
@@ -117,8 +117,8 @@ async def upload_xlsx_snapshot(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty request body.")
     safe_name = _sanitize_filename(x_filename)
     try:
-        validate_workbook_bytes(raw_bytes)
-        parsed = await anyio.to_thread.run_sync(parse_workbook_isolated, raw_bytes)
+        validate_xlsx_bytes(raw_bytes, safe_name)
+        parsed = await run_in_threadpool(parse_workbook_isolated, raw_bytes)
     except WorkbookSecurityError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except Exception as exc:
@@ -215,7 +215,7 @@ async def analyze_cvp(
         selling_price_per_unit=Decimal(str(body.selling_price_per_unit)),
         variable_cost_per_unit=Decimal(str(body.variable_cost_per_unit)),
         fixed_costs=Decimal(str(body.fixed_costs)),
-        current_units=Decimal(str(body.current_units)) if body.current_units is not None else None,
+        units_sold=Decimal(str(body.current_units)) if body.current_units is not None else None,
     )
 
 
