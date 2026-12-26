@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
-from app.cfo import (
+from app.modules.mitra_cfo.engine import (
     BUSINESS_BRIEF_VERSION,
     INTELLIGENCE_ENGINE_VERSION,
     RISK_POLICY_VERSION,
