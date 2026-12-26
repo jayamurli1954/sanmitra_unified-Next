@@ -1,0 +1,5 @@
+"""Pure deterministic CFO compute engines (CFO-01..CFO-18)."""
+
+INTELLIGENCE_ENGINE_VERSION = "1.0.0"
+BUSINESS_BRIEF_VERSION = "1.0.0"
+RISK_POLICY_VERSION = "1.0.0"
