@@ -240,7 +240,7 @@ class PanchangService:
 
         entries: List[Dict] = []
         for fest in festivals:
-            en, kn, sa = festival_translations.get(
+            en, kn, sa = fest.get("labels") or festival_translations.get(
                 fest.get("name", ""),
                 (fest.get("name", "Festival"), fest.get("name", "Festival"), fest.get("name", "Festival")),
             )
