@@ -96,3 +96,22 @@ tmp_docx_imgs/
 /graphify-out/
 /.playwright-cli/
 /.gemini/
+/.claude/settings.json
+/.codex/hooks.json
+/frontend/mitracfo/.gitignore
+
+# Local review, strategy, marketing & health-check artifacts
+/docs/marketing/
+/docs/operations/Code_Review-Sanmitra_Unified-Next.docx
+/docs/operations/MANDIRMITRA_VARA_VISHESHA_AUDIT.md
+/new_dev_suggestion.md
+/health_check_result.json
+
+# Local promo video & recording scripts
+/officemitra_virtual_cfo_promo_16x9.mp4
+/scripts/capture_promo_screenshots.py
+/scripts/convert_recordings_to_mp4.ps1
+/scripts/probe_deployment_health.py
+/scripts/record_ca_portal_playwright.py
+/scripts/record_mitrabooks_7_steps.py
+/scripts/remotion_promo_officemitra/
