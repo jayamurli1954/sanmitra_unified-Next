@@ -17,9 +17,9 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.dependencies import get_current_user
 from app.core.billing.pricing import get_mitracfo_pricing_for_tenant
 from app.core.modules.dependencies import require_enabled_module
+from app.core.permissions.rbac import Role, require_roles
 from app.core.tenants.service import get_tenant
 from app.db.postgres import get_async_session
 from app.modules.mitra_cfo import (
@@ -48,6 +48,7 @@ from app.modules.mitra_cfo.engine.transform_partnering import compute_transforma
 from app.modules.mitra_cfo.ingestion.isolated_parser import parse_workbook_isolated
 from app.modules.mitra_cfo.ingestion.schemas import build_snapshot_v1
 from app.modules.mitra_cfo.ingestion.workbook_security import (
+    MAX_UPLOAD_BYTES,
     WorkbookSecurityError,
     validate_xlsx_bytes,
 )
@@ -57,6 +58,60 @@ router = APIRouter(
     tags=["mitra-cfo"],
     dependencies=[Depends(require_enabled_module("mitra_cfo"))],
 )
+
+# Who may use MitraCFO. Reading intelligence, reports and warnings is open to the
+# finance-facing roles; anything that stores data or changes status needs a write
+# role. HR/payroll roles and plain operators are deliberately excluded because
+# CFO snapshots contain cash, income and customer/vendor balances.
+CFO_READ_ROLES = (
+    Role.super_admin,
+    Role.tenant_admin,
+    Role.accountant,
+    Role.ca_viewer,
+    Role.viewer,
+)
+CFO_WRITE_ROLES = (
+    Role.super_admin,
+    Role.tenant_admin,
+    Role.accountant,
+)
+_cfo_reader = require_roles(CFO_READ_ROLES)
+_cfo_writer = require_roles(CFO_WRITE_ROLES)
+
+_UPLOAD_TOO_LARGE = "Uploaded workbook exceeds the 5 MiB limit."
+
+
+async def _read_bounded_body(request: Request) -> bytes:
+    """Read the upload body without ever buffering more than MAX_UPLOAD_BYTES.
+
+    The Content-Length header is checked first so an honest oversized upload is
+    refused before any bytes are read; the body is then streamed and counted so a
+    missing or false Content-Length cannot bypass the limit.
+    """
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            if int(declared) > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=_UPLOAD_TOO_LARGE,
+                )
+        except ValueError:
+            pass  # malformed header: the streaming count below still enforces the limit
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=_UPLOAD_TOO_LARGE,
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _sanitize_filename(raw_name: str | None) -> str:
@@ -208,7 +263,7 @@ class UpdateObligationStatusRequest(BaseModel):
 
 
 @router.get("/health")
-async def cfo_health(current_user: Any = Depends(get_current_user)) -> dict[str, Any]:
+async def cfo_health(current_user: Any = Depends(_cfo_reader)) -> dict[str, Any]:
     return {
         "status": "ok",
         "module": "mitra_cfo",
@@ -218,7 +273,7 @@ async def cfo_health(current_user: Any = Depends(get_current_user)) -> dict[str,
 
 
 @router.get("/pricing")
-async def cfo_pricing(current_user: Any = Depends(get_current_user)) -> dict[str, Any]:
+async def cfo_pricing(current_user: Any = Depends(_cfo_reader)) -> dict[str, Any]:
     tenant_id = _tenant_id_of(current_user)
     active_paid: list[str] = []
     if tenant_id:
@@ -237,10 +292,10 @@ async def upload_xlsx_snapshot(
     request: Request,
     x_filename: str | None = Header(default=None, alias="X-Filename"),
     x_app_key: str | None = Header(default="mitracfo", alias="X-App-Key"),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
-    raw_bytes = await request.body()
+    raw_bytes = await _read_bounded_body(request)
     if not raw_bytes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty request body.")
     safe_name = _sanitize_filename(x_filename)
@@ -278,7 +333,7 @@ async def upload_xlsx_snapshot(
 async def sync_erp_snapshot(
     body: ErpSyncRequest,
     x_app_key: str | None = Header(default="mitracfo", alias="X-App-Key"),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     tenant_id = _tenant_id_of(current_user)
@@ -304,7 +359,7 @@ async def sync_erp_snapshot(
 @router.get("/snapshots")
 async def list_cfo_snapshots(
     limit: int = Query(default=20, ge=1, le=100),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     items = await service.list_snapshots(session, tenant_id=_tenant_id_of(current_user), limit=limit)
@@ -314,7 +369,7 @@ async def list_cfo_snapshots(
 @router.get("/intelligence")
 async def get_cfo_intelligence(
     upload_id: str | None = Query(default=None),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await service.get_cfo_intelligence_for_tenant(
@@ -327,7 +382,7 @@ async def get_cfo_intelligence(
 @router.get("/board-pack")
 async def get_cfo_board_pack(
     upload_id: str | None = Query(default=None),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await board_pack_service.build_executive_board_pack(
@@ -340,7 +395,7 @@ async def get_cfo_board_pack(
 @router.post("/warnings/sync")
 async def sync_cfo_warnings(
     upload_id: str | None = Query(default=None),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await actions_service.sync_warnings_for_tenant(
@@ -353,7 +408,7 @@ async def sync_cfo_warnings(
 @router.get("/warnings")
 async def list_cfo_warnings(
     status_filter: str | None = Query(default=None, alias="status"),
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     items = await actions_service.list_warnings(
@@ -367,7 +422,7 @@ async def list_cfo_warnings(
 @router.post("/actions", status_code=status.HTTP_201_CREATED)
 async def create_cfo_action(
     body: CreateActionRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await actions_service.create_action(
@@ -386,7 +441,7 @@ async def create_cfo_action(
 
 @router.get("/actions")
 async def list_cfo_actions(
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     items = await actions_service.list_actions(session, tenant_id=_tenant_id_of(current_user))
@@ -397,7 +452,7 @@ async def list_cfo_actions(
 async def update_cfo_action_status(
     action_id: str,
     body: UpdateActionStatusRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await actions_service.update_action_status(
@@ -413,7 +468,7 @@ async def update_cfo_action_status(
 @router.post("/compliance", status_code=status.HTTP_201_CREATED)
 async def create_cfo_obligation(
     body: CreateObligationRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await compliance_service.create_obligation(
@@ -435,7 +490,7 @@ async def create_cfo_obligation(
 
 @router.get("/compliance")
 async def list_cfo_obligations(
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await compliance_service.list_obligations(session, tenant_id=_tenant_id_of(current_user))
@@ -445,7 +500,7 @@ async def list_cfo_obligations(
 async def update_cfo_obligation_status(
     obligation_id: str,
     body: UpdateObligationStatusRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_writer),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict[str, Any]:
     return await compliance_service.update_obligation_status(
@@ -460,7 +515,7 @@ async def update_cfo_obligation_status(
 @router.post("/simulate")
 async def simulate_cfo_runway(
     body: SimulateRunwayRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return service.run_what_if_simulation(body.model_dump())
@@ -469,7 +524,7 @@ async def simulate_cfo_runway(
 @router.post("/analytics/cvp")
 async def analyze_cvp(
     body: CvpRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return compute_cvp_analysis(
@@ -483,7 +538,7 @@ async def analyze_cvp(
 @router.post("/analytics/make-or-buy")
 async def analyze_make_or_buy(
     body: MakeOrBuyRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return compute_make_or_buy(
@@ -501,7 +556,7 @@ async def analyze_make_or_buy(
 @router.post("/analytics/capex")
 async def analyze_capex(
     body: CapexRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return compute_capex_appraisal(
@@ -514,7 +569,7 @@ async def analyze_capex(
 @router.post("/analytics/corporate-finance")
 async def analyze_corporate_finance(
     body: CorpFinRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return compute_corporate_finance_summary(
@@ -534,7 +589,7 @@ async def analyze_corporate_finance(
 @router.post("/analytics/transform-roi")
 async def analyze_transform_roi(
     body: TransformRoiRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return compute_transformation_roi(
@@ -552,7 +607,7 @@ async def analyze_transform_roi(
 @router.post("/analytics/concentration")
 async def analyze_concentration(
     body: ConcentrationRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     items = [
@@ -568,7 +623,7 @@ async def analyze_concentration(
 @router.post("/analytics/expected-loss")
 async def analyze_expected_loss(
     body: ExpectedLossRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     scenarios = [
@@ -585,7 +640,7 @@ async def analyze_expected_loss(
 @router.post("/analytics/growth-value")
 async def analyze_growth_value(
     body: GrowthValueRequest,
-    current_user: Any = Depends(get_current_user),
+    current_user: Any = Depends(_cfo_reader),
 ) -> dict[str, Any]:
     _ = current_user
     return compute_growth_and_value(

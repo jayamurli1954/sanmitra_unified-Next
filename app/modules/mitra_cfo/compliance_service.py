@@ -7,9 +7,10 @@ confirmed overdue counts.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy import text
@@ -125,7 +126,7 @@ async def list_obligations(session: AsyncSession, *, tenant_id: str) -> dict[str
         ),
         {"tenant_id": tenant_id},
     )
-    today = date.today()
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
     items: list[dict[str, Any]] = []
     confirmed_overdue = 0
     unknown_due_count = 0
