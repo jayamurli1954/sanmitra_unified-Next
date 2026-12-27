@@ -47,6 +47,26 @@ class ArAgingItemSchemaV1(BaseModel):
     source_row: int | None = None
 
 
+_TRUE_TEXT = {"y", "yes", "true", "1"}
+_FALSE_TEXT = {"n", "no", "false", "0"}
+
+
+def parse_optional_bool(value: Any) -> bool | None:
+    """Return True/False when a source declares a value, None when it is unknown.
+
+    Blank, missing or unrecognised values are unknown. They are never silently
+    treated as False, because "not declared" and "declared no" are different facts.
+    """
+    if value is None or isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in _TRUE_TEXT:
+        return True
+    if text in _FALSE_TEXT:
+        return False
+    return None
+
+
 class ApAgingItemSchemaV1(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -55,7 +75,8 @@ class ApAgingItemSchemaV1(BaseModel):
     bill_date: date
     due_date: date | None = None
     pending_amount: ExactDecimal
-    is_msme: bool = False
+    # True/False only when the source declares it; None means MSME status is unknown.
+    is_msme: bool | None = None
 
 
 class GstSummarySchemaV1(BaseModel):
@@ -132,7 +153,7 @@ def build_snapshot_v1(
                         else item.get("due_date")
                     ),
                     pending_amount=item["pending_amount"],
-                    is_msme=bool(item.get("is_msme", False)),
+                    is_msme=parse_optional_bool(item.get("is_msme")),
                 )
             )
 

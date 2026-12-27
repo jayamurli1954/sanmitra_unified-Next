@@ -353,6 +353,7 @@ async def sync_erp_snapshot(
         user_id=_user_id_of(current_user),
         snapshot=snapshot_v1,
         file_name=f"erp_sync_{snapshot_v1.as_of_date.isoformat()}.json",
+        issues=erp_sync.snapshot_quality_issues(snapshot_v1),
     )
 
 

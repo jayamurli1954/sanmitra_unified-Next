@@ -63,6 +63,7 @@ jobs:
             tests/test_mitra_cfo_phase1.py \
             tests/test_mitra_cfo_phase2.py \
             tests/test_mitra_cfo_security.py \
+            tests/test_mitra_cfo_msme.py \
             -k "not receipt_pdf"
 
       - name: CI Summary

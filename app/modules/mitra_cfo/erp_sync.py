@@ -21,6 +21,7 @@ from app.modules.mitra_cfo.ingestion.schemas import (
     ArAgingItemSchemaV1,
     GstSummarySchemaV1,
     SnapshotSchemaV1,
+    parse_optional_bool,
 )
 
 _IST = ZoneInfo("Asia/Kolkata")
@@ -172,7 +173,7 @@ async def build_snapshot_from_erp(
         ap_items.append(
             ApAgingItemSchemaV1(
                 **common,
-                is_msme=bool(row.get("is_msme", False)),
+                is_msme=parse_optional_bool(row.get("is_msme")),
             )
         )
 
@@ -208,3 +209,25 @@ async def build_snapshot_from_erp(
         ap_aging=ap_items,
         gst_summary=gst_summary,
     )
+
+
+def snapshot_quality_issues(snapshot: SnapshotSchemaV1) -> list[dict[str, Any]]:
+    """Data-quality warnings for an ERP-synced snapshot, stored as validation issues."""
+    issues: list[dict[str, Any]] = []
+    unknown_msme = sum(1 for item in snapshot.ap_aging if item.is_msme is None)
+    if unknown_msme:
+        issues.append(
+            {
+                "severity": "warning",
+                "code": "MSME_STATUS_UNKNOWN",
+                "sheet_name": "erp_sync",
+                "row_number": None,
+                "field_name": "is_msme",
+                "message": (
+                    f"MSME status is not available for {unknown_msme} of "
+                    f"{len(snapshot.ap_aging)} supplier bills. It is recorded as unknown, "
+                    "not as non-MSME, so MSME payment-deadline (43B(h)) checks cannot rely on it."
+                ),
+            }
+        )
+    return issues

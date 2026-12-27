@@ -9,6 +9,10 @@
 fastapi==0.109.1
 uvicorn[standard]==0.41.0
 
+# IANA time-zone database for zoneinfo (Asia/Kolkata). Windows and some slim
+# container images ship none, which would stop app.modules.mitra_cfo importing.
+tzdata==2026.6
+
 # Database drivers
 pymongo==4.6.3
 motor==3.3.2
